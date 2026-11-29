@@ -1,0 +1,42 @@
+import { StyleSheet } from 'react-native';
+import { C } from '../theme';
+export const ui = StyleSheet.create({
+  page: { paddingHorizontal: 22, paddingTop: 14, paddingBottom: 30, gap: 12 },
+  card: { backgroundColor: C.card, borderRadius: 16, padding: 16, gap: 10 },
+  h2: { fontSize: 19, fontFamily: 'SpaceGrotesk_500Medium', letterSpacing: -0.5, color: C.text },
+  h3: { fontSize: 16, fontFamily: 'SpaceGrotesk_600SemiBold', color: C.text },
+  body: { fontSize: 13, lineHeight: 21, fontFamily: 'SpaceGrotesk_300Light', color: C.sub },
+  small: { fontSize: 11, lineHeight: 17, color: C.dim },
+  link: { color: C.accent, fontSize: 12, fontFamily: 'SpaceGrotesk_600SemiBold' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  pill: {
+    backgroundColor: C.cardHi,
+    color: C.accent,
+    fontSize: 10,
+    fontFamily: 'SpaceGrotesk_600SemiBold',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 20,
+    overflow: 'hidden',
+    alignSelf: 'flex-start',
+  },
+  iconCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: C.cardHi,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  input: {
+    minHeight: 48,
+    borderRadius: 16,
+    backgroundColor: C.card,
+    paddingHorizontal: 16,
+    color: C.text,
+    borderWidth: 1,
+    borderColor: C.line,
+  },
+  line: { height: 1, backgroundColor: C.line },
+});

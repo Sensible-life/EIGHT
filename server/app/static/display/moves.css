@@ -1,0 +1,143 @@
+:root {
+  color-scheme: dark;
+  --ink: #f7f4ff;
+  --muted: #bcb5dc;
+  --line: #ffffff1f;
+  --used: #e9a6dc;
+  --figure: #b9b2e6;
+  --ok: #b9f0c4;
+  --warn: #ffcf8a;
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+}
+body {
+  min-height: 100vh;
+  color: var(--ink);
+  font-family:
+    Manrope,
+    Pretendard,
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  background: #1a1730
+    radial-gradient(circle at 50% 30%, #282244 0, #221d3d 20vmax, #1e1936 40vmax, #1a1730 70vmax)
+    fixed;
+}
+main {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 28px 16px 48px;
+}
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 24px;
+}
+h1 {
+  margin: 0;
+  font-size: clamp(28px, 4vw, 44px);
+  letter-spacing: -0.03em;
+}
+.intro {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.55;
+  max-width: 760px;
+}
+.tools {
+  display: flex;
+  gap: 8px;
+}
+.chip {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid var(--line);
+  background: #ffffff0d;
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 8px 14px;
+  text-decoration: none;
+}
+.chip:focus-visible {
+  outline: 2px solid #cbb9ff;
+  outline-offset: 2px;
+}
+h2 {
+  margin: 36px 0 12px;
+  font-size: 14px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #cdb8f0;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 14px;
+}
+.card {
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: #ffffff08;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+canvas {
+  width: 100%;
+  aspect-ratio: 3/4;
+  border-radius: 12px;
+  background: #120f22;
+  display: block;
+}
+.top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.title {
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.part {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--used);
+  white-space: nowrap;
+}
+.about {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #ddd7f6;
+}
+.reads {
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.reads b {
+  color: var(--ink);
+}
+.reads .ok {
+  color: var(--ok);
+}
+.reads .warn {
+  color: var(--warn);
+}

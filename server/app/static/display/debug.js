@@ -1,0 +1,134 @@
+import { $, fill, pct } from './dom.js';
+export function installDebugDragging() {
+  const panel = $('debug'),
+    handle = $('debug-handle');
+  let drag = null,
+    pos = null;
+  try {
+    const saved = JSON.parse(localStorage.getItem('eight.debug.pos') ?? 'null');
+    if (Number.isFinite(saved?.x) && Number.isFinite(saved?.y)) pos = saved;
+  } catch {}
+  const place = () => {
+    if (!pos) {
+      Object.assign(panel.style, { left: '', top: '', right: '', bottom: '', maxHeight: '' });
+      return;
+    }
+    const w = panel.offsetWidth;
+    pos = {
+      x: Math.max(8, Math.min(pos.x, innerWidth - w - 8)),
+      y: Math.max(8, Math.min(pos.y, innerHeight - 128)),
+    };
+    // the panel scrolls inside whatever room is left below its top edge, so nothing ends up off screen
+    Object.assign(panel.style, {
+      left: `${pos.x}px`,
+      top: `${pos.y}px`,
+      right: 'auto',
+      bottom: 'auto',
+      maxHeight: `${innerHeight - pos.y - 8}px`,
+    });
+  };
+  const save = () => {
+    try {
+      localStorage.setItem('eight.debug.pos', JSON.stringify(pos));
+    } catch {}
+  };
+  handle.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    const r = panel.getBoundingClientRect();
+    drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+    handle.setPointerCapture(e.pointerId);
+    panel.classList.add('dragging');
+  });
+  handle.addEventListener('pointermove', (e) => {
+    if (drag) {
+      pos = { x: e.clientX - drag.dx, y: e.clientY - drag.dy };
+      place();
+    }
+  });
+  const drop = () => {
+    if (!drag) return;
+    drag = null;
+    panel.classList.remove('dragging');
+    save();
+  };
+  handle.addEventListener('pointerup', drop);
+  handle.addEventListener('pointercancel', drop);
+  handle.addEventListener('dblclick', () => {
+    pos = null;
+    place();
+    save();
+  });
+  handle.addEventListener('keydown', (e) => {
+    const step = e.shiftKey ? 80 : 20,
+      move = {
+        ArrowLeft: [-step, 0],
+        ArrowRight: [step, 0],
+        ArrowUp: [0, -step],
+        ArrowDown: [0, step],
+      }[e.key];
+    if (!move) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const r = panel.getBoundingClientRect();
+    pos = { x: r.left + move[0], y: r.top + move[1] };
+    place();
+    save();
+  });
+  addEventListener('resize', place);
+  place();
+}
+
+export function roomDebug(data) {
+  // what the room carries, in every mode
+  const a = data?.agent,
+    t = a?.timers,
+    p = a?.proposal,
+    b = data?.body,
+    m = data?.movement,
+    s = data?.space;
+  fill($('debug-room'), [
+    [
+      'Status',
+      `${$('status').textContent}${$('mode').textContent}${data ? ` · ${data.calibrated ? 'floor calibrated' : 'camera view'}` : ''}`,
+    ],
+    ['Arms / legs', b ? `${pct(b.upper)} / ${pct(b.lower)} (30 s)` : '—'],
+    [
+      'Limbs (8 colors)',
+      b?.limbs
+        ? Object.entries(b.limbs)
+            .map(([k, v]) => `${k} ${pct(v)}${b.limbsNow ? ` (now ${pct(b.limbsNow[k])})` : ''}`)
+            .join(' · ')
+        : '—',
+    ],
+    ['Less used', b ? b.underused.join(' · ') || 'none' : '—'],
+    [
+      'Movement',
+      m
+        ? [m.speed, m.size, m.direction, m.texture, m.lead && `lead ${m.lead}`, m.timing]
+            .filter(Boolean)
+            .join(' · ')
+        : '—',
+    ],
+    [
+      'Space',
+      s ? `${s.zone} · ${s.level} · ${s.depth} · weight ${s.weight} · ${s.width} wide` : '—',
+    ],
+    ['Guide', a ? `${a.state}${p ? ` · ${p.kind} ${p.target}` : ''}` : '—'],
+    ['Idea', p?.kind === 'suggestion' ? `${p.title} — ${p.detail}` : '—'],
+    ['Why', p?.reason || '—'],
+    [
+      'Timers',
+      t
+        ? `warm-up ${t.warmup}s · cooldown ${t.cooldown}s${t.answer != null ? ` · answer ${t.answer}s` : ''}`
+        : '—',
+    ],
+    [
+      'Holding',
+      t
+        ? Object.entries(t.holding)
+            .map(([k, v]) => `${k} ${v}s`)
+            .join(' · ') || 'none'
+        : '—',
+    ],
+  ]);
+}

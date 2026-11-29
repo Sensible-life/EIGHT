@@ -2,7 +2,7 @@
 
 디스플레이 화면(`/display`, `/display/<방>`, `/display/demo`)의 색·크기·위치·문구·모양을 바꾸는 방법이다. 화면이 어떻게 동작하는지(인식, 캐릭터가 묻는 규칙, 방)는 [CREATIVE_DISPLAY.md](CREATIVE_DISPLAY.md)에 있다.
 
-거의 모든 것이 `server/app/display.html` 한 파일에 있다. 서버는 이 파일을 요청마다 새로 읽으므로 **저장하고 브라우저를 새로고침하면 바로 바뀐다**(서버 재시작 불필요).
+화면 구조와 SVG는 `server/app/display.html`, 디자인 값은 `server/app/static/display/display.css`, 문구는 `messages.js`에 있다. 이 파일들은 **저장하고 브라우저를 새로고침하면 바로 바뀐다**. Python 라우터를 수정하거나 이번 파일 분리 변경을 처음 적용할 때는 서버를 재시작한다.
 
 ## 바꿔 보면서 확인하기
 
@@ -13,11 +13,11 @@
      cd server
      python -c "import uvicorn; from fastapi import FastAPI; from app.projection import router; a=FastAPI(); a.include_router(router); uvicorn.run(a, host='127.0.0.1', port=8000)"
      ```
-2. `http://localhost:8000/display/demo`를 연다. 카메라 없이 가상 댄서가 춤을 춘다. 시작 후 30초쯤 안에 캐릭터가 궤도를 돌다 내려앉아 묻고, O로 답하고, 제안을 시도하는 흐름이 한 번 돈다.
+2. `http://localhost:8000/display/demo?intervention=auto`를 연다. 카메라 없이 가상 댄서가 춤을 춘다. 시작 후 30초쯤 안에 캐릭터가 궤도를 돌다 내려앉아 묻고, O로 답하고, 제안을 시도하는 흐름이 한 번 돈다.
 3. 키: `L` 라벨, `D` 디버그 창, `Y`/`N` 대답. 마우스를 움직이면 아래에 버튼 바가 뜬다(EN/KO, Demo, Moves).
 4. 개발자 도구(F12)에서 `:root`의 값을 바꿔 보고, 마음에 드는 값을 파일에 옮겨 적으면 편하다.
 
-## 디자인 값 (`display.html` 맨 위 `Design values` 블록)
+## 디자인 값 (`static/display/display.css` 맨 위 `Design values` 블록)
 
 - 크기와 위치는 **Figma 1280×720 프레임 기준 px**이다. Figma에서 읽은 숫자를 그대로 넣으면 화면 크기에 맞게 늘거나 줄어든다.
 - 색은 `#rrggbb`, 투명도가 필요하면 `#rrggbbaa`.
@@ -63,20 +63,18 @@
 
 | 값 | 기본 | 뜻 |
 |---|---|---|
-| `--buddy-x` / `--buddy-y` | `331` / `517` | 캐릭터 자리: 가운데 x, 발끝 y |
-| `--buddy-width` | `46` | 캐릭터 폭(높이는 비율대로) |
-| `--buddy-top` / `-middle` / `-bottom` | `#c2cdfb` / `#cbcdfa` / `#e4c6f3` | 몸통 그라데이션 |
+| `--buddy-width` | `56` | 링을 제외한 캐릭터 SVG 폭(높이는 비율대로) |
 | `--buddy-glow` | `#e9e4ff80` | 아래로 번지는 빛 |
-| `--orbit` | `640 380 330 74 -10 7` | 궤도: 중심 x y, 반지름 x y, 기울기(도), 한 바퀴 걸리는 초 |
-| `--orbit-from` | `.35` | 물을 때까지 이만큼(0~1) 가까워지면 궤도에 희미하게 나타나기 시작 |
+| `--orbit` | `652.5 390 491.5 56 -18.18 14` | 궤도: 중심 x y, 반지름 x y, 기울기(도), 한 바퀴 걸리는 초 |
+| `--orbit-home` | `2.5` | 제안을 읽는 동안 멈추는 궤도 위의 고정 지점(라디안) |
 
-**캐릭터의 움직임**: 물을 때가 가까워질수록(서버가 보내는 `agent.soon`) 8 둘레를 기울어진 궤도로 돌며 또렷해진다. 아래쪽은 8 앞, 위쪽은 8 뒤로 지나가며 작고 흐려진다. 할 말이 생기면 가로질러 오지 않고 궤도를 따라 자기 자리에 가장 가까운 지점까지 돈 뒤(멀면 조금 빨라져서 최대 3초) 내려앉고, 말풍선이 뜬다. 최대 3초는 코드의 `ARRIVE_S`다. 움직임 줄이기 설정을 켠 기기에서는 궤도 없이 자리에 바로 나타난다.
+**캐릭터의 움직임**: 궤도는 캐릭터가 아니라 **8**에 속한다. Figma `447:1438`에서 내려받은 타원을 앞뒤 두 층으로 표시하고, `orbit.js`가 같은 타원의 좌표로 캐릭터만 공전시킨다. 위쪽 반원에서는 8 뒤로, 아래쪽에서는 앞으로 지나간다. 제안이 오면 궤도를 따라 고정된 말하기 지점까지 최대 2초 동안 부드럽게 이동하고 멈춘다. 말풍선 DOM은 캐릭터와 분리되어 있으며 읽는 동안 이동하지 않는다. 응답 표시가 끝나면 공전을 재개한다. 움직임 줄이기 설정에서는 공전하지 않고 같은 지점에 머문다. 크기와 위치는 모두 1280×720 프레임에 비례한다.
 
 ### 말풍선
 
 | 값 | 기본 | 뜻 |
 |---|---|---|
-| `--bubble-gap` | `31` | 말풍선과 캐릭터 사이 |
+| `--bubble-gap` | `8` | 말풍선과 캐릭터 사이 |
 | `--bubble-font-size` / `--bubble-text-color` | `19` / `#ffffff` | 글자 |
 | `--bubble-max-width` | `282` | 이보다 길면 두 줄로 |
 | `--bubble-padding-y` / `-x` | `14` / `28` | 안쪽 여백 |
@@ -94,7 +92,7 @@
 | `--notice-bg` | `#2a2450dd` | 안내 배경 |
 | `--ink` / `--muted` / `--line` / `--panel` | | 버튼 바와 디버그 창 |
 
-## 글자 바꾸기 (`display.html`의 `TEXT` 표)
+## 글자 바꾸기 (`static/display/messages.js`의 `TEXT` 표)
 
 `TEXT.en`(영어, 기본)과 `TEXT.ko`(한국어)가 같은 모양으로 있다.
 
@@ -108,7 +106,7 @@
 
 **주의: 영어 제안 문구는 서버에도 있다.** 제안 문장은 서버(`server/app/display_agent.py`의 `LocalPromptGenerator.PROMPTS` title)가 정해서 보낸다. 화면은 그 문장이 `TEXT.en.suggest`와 같을 때만 고른 언어(한국어 등)로 바꿔 보여 준다. 그래서 **영어 제안 문구를 고치면 두 곳을 똑같이 고쳐야** 한다. 다르면 한국어 모드에서도 서버의 영어 문장이 그대로 뜬다(나중에 다른 생성기, 예를 들어 AI 모델이 만든 문장도 이렇게 그대로 보이도록 한 것이다). 한국어 문구만 고칠 때는 `TEXT.ko.suggest`만 고치면 된다.
 
-동작 설명 페이지(`/display/moves`)의 제목·설명은 `server/app/moves.html`의 `TEXT`에 따로 있다.
+동작 설명 페이지(`/display/moves`)의 제목·설명은 `server/app/static/display/moves.js`의 `TEXT`에 따로 있다.
 
 ## 모양 바꾸기
 
@@ -124,22 +122,34 @@
 
 ### 캐릭터 모양
 
-- 위치: `display.html`의 `<svg class="buddy" viewBox="0 0 44 54">`. 몸통 path, 눈 두 개(circle), 입(path)으로 되어 있다.
-- 바꾸는 법: Figma에서 캐릭터를 SVG로 내보내 안의 내용과 `viewBox`를 통째로 바꾼다. 몸통의 채우기를 `fill="url(#buddy-fill)"`로 두면 `--buddy-*` 색이 그대로 먹는다. 크기·위치·빛은 계속 디자인 값으로 조절된다.
+- 원본 `outputs/character-motion/Character.animated.svg`는 보존한다. 화면에는 링을 뺀 파생 자산 `static/display/assets/character-body.svg`를 사용하며, 눈 깜빡임·몸의 탄성은 유지한다. 원본의 위치 이동 애니메이션은 궤도 좌표와 충돌하지 않도록 파생 자산에서 끈다.
+- `static/display/assets/eight-orbit.svg`는 Figma에서 받은 원본 궤도 자산이다. 그림과 공전 계산 모두 `--orbit`의 같은 좌표계를 사용한다.
+- CSS의 `--buddy-width`·`--buddy-glow`는 크기·빛을, `--orbit-home`은 고정된 말하기 위치를 조절한다.
+- 기본 화면은 **Show AI intervention** 버튼을 조건으로 제안을 바로 표시한다. 기존 자동 개입 시연은 `?intervention=auto`를 명시할 때만 화면에 표시된다.
 
 ### 말풍선 모양
 
-- `display.html`의 `shapeBubble()`이 말풍선 크기에 맞춰 둥근 몸통과 꼬리를 한 윤곽으로 그린다(그래서 그라데이션과 그림자가 꼬리까지 이어진다).
+- `static/display/guide.js`의 `shapeBubble()`이 말풍선 크기에 맞춰 둥근 몸통과 꼬리를 한 윤곽으로 그린다(그래서 그라데이션과 그림자가 꼬리까지 이어진다).
 - 꼬리 크기·색은 디자인 값으로 바꾼다. 모서리 둥글기 등 모양 자체는 이 함수의 반지름 `r`(지금은 높이의 절반, 즉 알약 모양)을 고친다.
 
 ## 관련 파일
 
 | 파일 | 무엇 |
 |---|---|
-| `server/app/display.html` | 디스플레이 화면 전부(디자인 값, 글자, 8, 캐릭터, 말풍선, 데모 진행) |
+| `server/app/display.html` | 화면 구조·8·캐릭터 SVG |
+| `server/app/static/display/display.css` | 반응형 스타일과 디자인 값 |
+| `server/app/static/display/messages.js` | EN/KO 문구 |
+| `server/app/static/display/labels.js`, `eight-colors.js` | 부위별 라벨과 사용도 색상 |
+| `server/app/static/display/guide.js`, `orbit.js` | 말풍선 표시·캐릭터 공전 |
+| `server/app/static/display/reader.js`, `recording.js` | 웹캠/데모 추적과 녹화 |
+| `server/app/static/display/main.js` | 화면·디버그·방 연결 조립 |
 | `server/app/moves.html` | 동작 설명 페이지 |
 | `server/app/display_agent.py` | 캐릭터가 언제 무엇을 물을지, 영어 제안 문구(`PROMPTS`) |
 | `app/src/tracking/figures.ts` | 가상 댄서(데모와 동작 설명 페이지의 움직임) |
 | `app/src/tracking/config.ts` | 인식 기준값(`labels`: 동작 단어, `labels.step`: 스텝, `answer`: O, `targets`). 동작 단어 기준값을 바꾸는 법과 변경 기록: [TRACKING.md](TRACKING.md#디스플레이의-동작-단어-정하는-법과-기준값-바꾸기) |
 
-`app/src/tracking/`의 코드를 바꾸면 `app/`에서 `npm run build:display`로 `server/app/static/tracking.js`를 다시 만들어야 화면에 반영된다. `display.html`·`moves.html`만 바꿀 때는 필요 없다.
+`app/src/tracking/`의 코드를 바꾸면 `app/`에서 `npm run build:display`로 `server/app/static/tracking.js`를 다시 만들어야 화면에 반영된다. `display.html`·`moves.html` 및 `static/display/`의 JS/CSS만 바꿀 때는 필요 없다.
+
+### 디스플레이 파일 갱신과 첫 프레임
+
+서버가 HTML과 `static/display/` 자산의 변경 시각·크기를 기반으로 버전을 생성해 `/static/display/<revision>/...` URL로 제공한다. 상대 경로 JS import도 같은 버전을 따라가므로 이전 `guide.js`와 새 CSS/HTML이 섞이지 않는다. HTML·자산은 `Cache-Control: no-cache`로 재검증한다. 두 궤도의 초기 SVG transform도 HTML에 포함하여 JS 초기화 전부터 8 중심에 놓인다. 런타임 `orbit.js`가 디자인 값으로 이를 갱신한다.

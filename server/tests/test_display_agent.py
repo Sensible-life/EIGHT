@@ -97,7 +97,7 @@ class GuideTests(unittest.TestCase):
 class DisplayRelayTests(unittest.TestCase):
     def test_aggregate_and_two_step_response_without_pose_data(self):
         room = '0123456789abcdef'
-        with patch('app.projection.MovementGuide', side_effect=lambda **kw: MovementGuide(warmup=0, persistence=0, no_save_after=0)):
+        with patch('app.display.relay.MovementGuide', side_effect=lambda **kw: MovementGuide(warmup=0, persistence=0, no_save_after=0)):
             with TestClient(app) as client:
                 self.assertEqual(client.get('/display/demo').status_code, 200)
                 self.assertEqual(client.get('/display/not-a-room').status_code, 404)

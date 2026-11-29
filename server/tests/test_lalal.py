@@ -21,6 +21,7 @@ TEST_DATA = tempfile.TemporaryDirectory(prefix="choreo-test-")
 os.environ["DATA_DIR"] = TEST_DATA.name
 
 from app import main
+from app.jobs import store as job_store, worker as job_worker
 from app.lalal import ALL_STEMS, MULTISTEM_STEMS, LalalClient, LalalError, LalalSeparator
 from app.separation import SeparationConfig
 from tests.synth import make_song, SR
@@ -101,7 +102,7 @@ class LalalTests(unittest.TestCase):
             api.wait("task")
 
     def test_missing_key_and_invalid_options_are_rejected_before_queueing(self):
-        count = len(main.JOBS)
+        count = len(job_store.JOBS)
         with patch.dict(os.environ, {"LALAL_API_KEY": ""}):
             self.assertFalse(self.client.get("/health").json()["providers"]["lalal"]["ready"])
             result = self.client.post("/jobs", files={"file": ("x.wav", b"x")}, data={"provider": "lalal"})
@@ -113,7 +114,7 @@ class LalalTests(unittest.TestCase):
                      {"provider": "lalal", "lalal_mode": "multistem", "lalal_stems": '["piano"]', "split_vocals": "true"}]:
             result = self.client.post("/jobs", files={"file": ("x.wav", b"x")}, data=data)
             self.assertEqual(result.status_code, 400)
-        self.assertEqual(len(main.JOBS), count)
+        self.assertEqual(len(job_store.JOBS), count)
         self.assertNotIn("test-license", json.dumps(self.client.get("/health").json()))
 
     def test_download_does_not_send_credentials(self):
@@ -236,24 +237,24 @@ class LalalTests(unittest.TestCase):
             self.assertEqual(split.call_args_list[1].args, ("source", "piano", "clear_cut", False))
 
     def test_original_picked_filename_is_preserved(self):
-        with patch.object(main.POOL, "submit"):
+        with patch.object(job_worker.POOL, "submit"):
             result = self.client.post("/jobs", files={"file": ("cache-uuid.mp3", b"audio", "audio/mpeg")},
                                       data={"original_name": "내 노래.mp3"})
         self.assertEqual(result.status_code, 200)
         self.assertEqual(result.json()["name"], "내 노래.mp3")
         job_id = result.json()["id"]
-        main._update(job_id, status="error")
+        job_store.update(job_id, status="error")
         self.assertEqual(self.client.delete(f"/jobs/{job_id}").status_code, 200)
 
     def test_old_clients_keep_demucs_and_busy_jobs_cannot_be_deleted(self):
-        with patch.object(main.POOL, "submit") as submit:
+        with patch.object(job_worker.POOL, "submit") as submit:
             result = self.client.post("/jobs", files={"file": ("song.wav", b"placeholder", "audio/wav")})
         self.assertEqual(result.status_code, 200)
         self.assertEqual(result.json()["config"]["provider"], "demucs")
         self.assertEqual(submit.call_args.args[3].model, "htdemucs")
         job_id = result.json()["id"]
         self.assertEqual(self.client.delete(f"/jobs/{job_id}").status_code, 409)
-        main._update(job_id, status="error")
+        job_store.update(job_id, status="error")
         self.assertEqual(self.client.delete(f"/jobs/{job_id}").status_code, 200)
 
 

@@ -1,0 +1,624 @@
+/* ===== Design values (every value explained: docs/DISPLAY_DESIGN.md) ======================================
+   Change a value here, save, and reload the page (no server restart). Sizes and positions are px of the
+   1280×720 design frame, as read in Figma; the page scales them to the screen. Colors are hex (#rrggbbaa for
+   transparency). */
+:root {
+  --font: Manrope, Pretendard, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  /* background: a glow from the middle out to the edges */
+  --bg-center: #282244;
+  --bg-inner: #221d3d;
+  --bg-outer: #1e1936;
+  --bg-edge: #1a1730;
+  /* the 8: each limb's corner (arms on top, legs below, the dancer's left on the left) is pink when that limb moved
+     a lot lately and blue when it barely moved; an even share (25 %) is the middle color, and a share this
+     far above or below it (0.15 = 40 % or 10 %) is fully pink or blue. While nobody is tracked: pink on top, blue below. */
+  --eight-used: #cdacd9;
+  --eight-middle: #8e88d8;
+  --eight-unused: #4c61d5;
+  --eight-full-at: 0.15;
+  /* how quickly the colors follow the dancer: --eight-now mixes the last 4 s (1) with the last 30 s (0), so higher is
+     faster but jumpier; --eight-fade is how long (seconds) one color takes to turn into the next */
+  --eight-now: 0.7;
+  --eight-fade: 0.6;
+  /* its shadow, and how faint it is while nobody is tracked */
+  --eight-shadow-color: #8f8ca699;
+  --eight-shadow-y: 4;
+  --eight-shadow-blur: 4;
+  --eight-idle-opacity: 0.5;
+  /* labels (L): text size and color of the part name, the movement, the details, and "less used" */
+  --label-name-size: 22;
+  --label-name-color: #cdc6ec;
+  --label-kind-size: 46;
+  --label-kind-color: #ffffff;
+  --label-kind-hold-color: #cfc9ea;
+  --label-kind-unseen-color: #8f89b3;
+  --label-detail-size: 20;
+  --label-detail-color: #ddd7f6;
+  --label-lack-size: 20;
+  --label-lack-color: #ffb3c7;
+  --label-line-color: #cfc9ecb3;
+  --label-line-width: 1.4;
+  --label-dot-color: #f1edff;
+  --label-dot-size: 3.5;
+  /* label positions: the dot on the 8 (x y), then where the line bends (x y); the text sits on the bent line */
+  --label-arm-l: 513 178 420 124;
+  --label-arm-r: 766 178 860 124;
+  --label-torso: 705 352 880 352;
+  --label-leg-l: 497 560 405 624;
+  --label-leg-r: 787 556 880 624;
+  /* text lines (y of each baseline): arms name / movement / details; legs the same; torso adds space and less used */
+  --label-rows-arms: 62 110 152;
+  --label-rows-legs: 564 610 652;
+  --label-rows-torso: 292 338 380 408 436;
+  /* The character body is separate from the 8's Figma ellipse. */
+  --buddy-width: 56;
+  --buddy-glow: #e9e4ff80;
+  /* Center, radii and tilt match Figma 447:1438 in the responsive design frame. */
+  --orbit: 652.5 390 491.5 56 -18.18 14;
+  --orbit-home: 2.5; /* fixed speaking point on the near, lower-left arc (radians) */
+  /* its bubble: gap above the character, text, width, padding, colors and tail */
+  --bubble-gap: 8;
+  --bubble-font-size: 19;
+  --bubble-max-width: 282;
+  --bubble-padding-y: 14;
+  --bubble-padding-x: 28;
+  --bubble-color-1: #aaa6d6;
+  --bubble-color-2: #a2b2de;
+  --bubble-color-3: #c6a3cf;
+  --bubble-text-color: #ffffff;
+  --bubble-tail-width: 18;
+  --bubble-tail-height: 12; /* the tail shares the bubble's gradient */
+  /* the "…" bubble while it asks: size, its three dots, and the white badge */
+  --ask-width: 92;
+  --ask-height: 40;
+  --ask-dot-size: 9;
+  --ask-badge-size: 16;
+  /* notices (stand still, step into view, camera problems): distance from the top, text sizes, background */
+  --notice-y: 12;
+  --notice-font-size: 24;
+  --notice-sub-size: 14;
+  --notice-bg: #2a2450dd;
+  /* controls bar and debug view */
+  --ink: #f7f4ff;
+  --muted: #bcb5dc;
+  --line: #ffffff22;
+  --panel: #1f1a38f2;
+  --px: calc(100cqw / 1280); /* one px of the design frame, on screen */
+}
+/* ========================================================================================================= */
+:root {
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+}
+body {
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+  font-family: var(--font);
+  background: var(--bg-edge)
+    radial-gradient(
+      circle at 50% 46%,
+      var(--bg-center) 0,
+      var(--bg-inner) 15vmax,
+      var(--bg-outer) 27vmax,
+      var(--bg-edge) 44vmax
+    )
+    no-repeat;
+}
+body.idle {
+  cursor: none;
+}
+/* the scene is drawn on the 1280×720 frame and scales with the window */
+.stage {
+  position: relative;
+  width: min(100vw, 177.78vh);
+  aspect-ratio: 16/9;
+  container-type: inline-size;
+}
+.scene {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.eight {
+  transition: opacity 0.8s ease;
+}
+.stage.offline .eight {
+  opacity: var(--eight-idle-opacity);
+}
+/* the shadow is its own still layer under the 8: blurred once, not again every time the colors move */
+.eight-shadow {
+  filter: blur(calc(var(--eight-shadow-blur) * var(--px)));
+  transform: translateY(calc(var(--eight-shadow-y) * var(--px)));
+}
+.eight stop {
+  transition: stop-color calc(var(--eight-fade) * 1s) ease;
+}
+/* Static track is owned by the 8; only the character moves around it. */
+.orbit-track {
+  pointer-events: none;
+}
+.orbit-back {
+  z-index: 0;
+}
+.orbit-front {
+  z-index: 2;
+}
+.character {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 3;
+  width: calc(var(--buddy-width) * var(--px));
+  transform: translate(-50%, -100%);
+  pointer-events: none;
+  will-change: transform;
+}
+.character.behind {
+  z-index: 0;
+}
+.label-layer {
+  z-index: 4;
+  pointer-events: none;
+}
+.guide:not(.show) .dots i,
+.labels:not(.on) .part.lacking .dot {
+  animation: none;
+}
+/* the 8's labels: each part's name and what it is doing, big enough to read from where the dancer stands */
+.labels {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.3s,
+    visibility 0.3s;
+}
+.labels.on {
+  opacity: 1;
+  visibility: visible;
+}
+.labels .name {
+  font-size: calc(var(--label-name-size) * 1px);
+  font-weight: 600;
+  fill: var(--label-name-color);
+  letter-spacing: 0.01em;
+}
+.labels .kind {
+  font-size: calc(var(--label-kind-size) * 1px);
+  font-weight: 800;
+  fill: var(--label-kind-color);
+  letter-spacing: -0.01em;
+}
+.labels .detail,
+.labels .space {
+  font-size: calc(var(--label-detail-size) * 1px);
+  font-weight: 600;
+  fill: var(--label-detail-color);
+}
+.labels .lack {
+  font-size: calc(var(--label-lack-size) * 1px);
+  font-weight: 700;
+  fill: var(--label-lack-color);
+}
+.labels .leader {
+  fill: none;
+  stroke: var(--label-line-color);
+  stroke-width: var(--label-line-width);
+}
+.labels .dot {
+  fill: var(--label-dot-color);
+}
+.part.unseen .kind {
+  fill: var(--label-kind-unseen-color);
+}
+.part.hold .kind {
+  fill: var(--label-kind-hold-color);
+}
+.part.lacking .name {
+  fill: var(--label-lack-color);
+}
+.part.lacking .dot {
+  fill: var(--label-lack-color);
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pulse 1.4s ease-in-out infinite;
+}
+@keyframes pulse {
+  50% {
+    transform: scale(1.9);
+    opacity: 0.6;
+  }
+}
+/* Fixed speaking point: this panel never follows the orbit's per-frame position. */
+.guide {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, -100%);
+  transition:
+    opacity 0.3s ease,
+    visibility 0.3s;
+  pointer-events: none;
+}
+.guide.show {
+  opacity: 1;
+  visibility: visible;
+}
+.scene.eight {
+  z-index: 1;
+}
+.notice {
+  z-index: 6;
+}
+.bubble {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: calc(var(--ask-height) * var(--px));
+  max-width: calc(var(--bubble-max-width) * var(--px));
+  padding: calc(var(--bubble-padding-y) * var(--px)) calc(var(--bubble-padding-x) * var(--px));
+  isolation: isolate;
+  color: var(--bubble-text-color);
+  font-size: calc(var(--bubble-font-size) * var(--px));
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+  text-wrap: balance;
+  text-shadow: 0 1px 0.5cqw #5a4b8a66;
+}
+/* the bubble and its tail are one outline (drawn to the bubble's size), so the gradient and the shadow run through both */
+.bubble-bg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: -1;
+  overflow: visible;
+  pointer-events: none;
+  filter: drop-shadow(0 0.5cqw 1cqw #0d0a2066);
+}
+.bubble.ask {
+  width: calc(var(--ask-width) * var(--px));
+  height: calc(var(--ask-height) * var(--px));
+  padding: 0;
+}
+.bubble.ask .text,
+.bubble:not(.ask) .dots,
+.bubble:not(.ask) .badge {
+  display: none;
+}
+.dots {
+  display: flex;
+  gap: calc(var(--ask-dot-size) * var(--px));
+}
+.dots i {
+  width: calc(var(--ask-dot-size) * var(--px));
+  height: calc(var(--ask-dot-size) * var(--px));
+  border-radius: 50%;
+  background: #fff;
+  animation: typing 1.2s ease-in-out infinite;
+}
+.dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes typing {
+  0%,
+  60%,
+  100% {
+    transform: none;
+  }
+  30% {
+    transform: translateY(-0.3cqw);
+  }
+}
+.dots.holding i {
+  animation: none;
+  opacity: 0.3;
+  transition:
+    opacity 0.2s,
+    transform 0.2s;
+}
+.dots.holding i.on {
+  opacity: 1;
+  transform: scale(1.35);
+} /* one dot per second of the O */
+.badge {
+  position: absolute;
+  right: -0.35cqw;
+  top: -0.45cqw;
+  width: calc(var(--ask-badge-size) * var(--px));
+  height: calc(var(--ask-badge-size) * var(--px));
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0.8cqw #fff9;
+}
+.buddy {
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  filter: drop-shadow(0 0.4cqw 0.8cqw var(--buddy-glow));
+  display: block;
+  /* Body deformation and blinking stay in the supplied SVG; position belongs to orbit.js. */
+  animation: none;
+}
+/* notices: calibration, step into view, camera problems */
+.notice {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--notice-y) / 720 * 100%);
+  transform: translateX(-50%);
+  max-width: 34cqw;
+  padding: 0.8cqw 2cqw;
+  border-radius: 1.8cqw;
+  background: var(--notice-bg);
+  border: 1px solid #ffffff26;
+  box-shadow: 0 1cqw 3cqw #0007;
+  text-align: center;
+  font-size: calc(var(--notice-font-size) * var(--px));
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+.notice small {
+  display: block;
+  margin-top: 0.4cqw;
+  font-size: calc(var(--notice-sub-size) * var(--px));
+  font-weight: 500;
+  color: var(--muted);
+  letter-spacing: 0;
+}
+.nbar {
+  height: 0.4cqw;
+  border-radius: 1cqw;
+  background: #ffffff1f;
+  margin-top: 0.8cqw;
+  overflow: hidden;
+}
+.nbar i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, var(--eight-used), var(--eight-unused));
+  transition: width 0.2s;
+}
+/* controls: appear when the mouse moves, hide after a moment */
+.bar {
+  position: fixed;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 7;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100vw - 32px);
+  padding: 6px;
+  border-radius: 24px;
+  background: #211c3ce6;
+  border: 1px solid var(--line);
+  box-shadow: 0 10px 30px #0007;
+  font-size: 13px;
+  transition: opacity 0.4s;
+}
+body.idle .bar {
+  opacity: 0;
+  pointer-events: none;
+}
+/* the webcam is recording for the phone: always shown, even when the controls hide */
+.rec {
+  position: fixed;
+  top: 14px;
+  left: 16px;
+  z-index: 9;
+  border-radius: 999px;
+  padding: 7px 13px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #ff687e;
+  border: 1px solid #ff687e;
+  background: #451c2cee;
+  max-width: calc(100vw - 32px);
+}
+.status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.sdot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #8f88b5;
+}
+.sdot.live {
+  background: #b9f0c4;
+  box-shadow: 0 0 10px #b9f0c4;
+}
+.chip {
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid var(--line);
+  background: #ffffff0d;
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 7px 13px;
+  text-decoration: none;
+}
+.chip[aria-pressed='true'] {
+  background: #b7a6f02e;
+  border-color: #b7a6f066;
+}
+.chip.primary {
+  background: #e9e4ff;
+  color: #221c3d;
+  border-color: transparent;
+}
+.chip:focus-visible,
+.drag-handle:focus-visible {
+  outline: 2px solid #cbb9ff;
+  outline-offset: 2px;
+}
+.hidden {
+  display: none !important;
+}
+/* debug view */
+.debug {
+  position: fixed;
+  right: 16px;
+  top: 16px;
+  z-index: 8;
+  width: min(420px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  background: var(--panel);
+  border: 1px solid #ffffff26;
+  border-radius: 16px;
+  padding: 12px 14px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  box-shadow: 0 18px 50px #000a;
+  transition: transform 0.25s;
+}
+.debug.closed {
+  transform: translateX(calc(100vw + 40px));
+  pointer-events: none;
+}
+.debug.dragging {
+  transition: none;
+  user-select: none;
+}
+.drag-handle {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  cursor: grab;
+  touch-action: none;
+  margin: -12px -14px 0;
+  padding: 10px 14px 8px;
+  border-radius: 16px 16px 0 0;
+}
+.drag-handle:active {
+  cursor: grabbing;
+}
+.micro {
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #cdb8f0;
+  font-weight: 700;
+}
+.info {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.cam {
+  position: relative;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #000;
+  aspect-ratio: 4/3;
+  margin-top: 8px;
+}
+.cam video,
+.cam canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.debug dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 3px 12px;
+  margin: 10px 0;
+}
+.debug dt {
+  color: var(--muted);
+}
+.debug dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  word-break: break-word;
+}
+.debug input {
+  font: inherit;
+  background: #ffffff12;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: inherit;
+  padding: 4px 8px;
+}
+.debug input[type='number'] {
+  width: 80px;
+}
+.debug a {
+  color: #d9c8ff;
+}
+.debug .link {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: #d9c8ff;
+  cursor: pointer;
+  text-decoration: underline;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dots i,
+  .buddy,
+  .part.lacking .dot {
+    animation: none;
+  }
+  .guide,
+  .labels,
+  .eight,
+  .debug,
+  .bar {
+    transition: none;
+  }
+}
+
+.guide-reason {
+  position: absolute;
+  top: calc(100% + 12 * var(--px));
+  left: calc(100% + 16 * var(--px));
+  width: calc(var(--bubble-max-width) * var(--px));
+  max-width: calc(var(--bubble-max-width) * var(--px));
+  margin: 0;
+  padding: calc(10 * var(--px)) calc(14 * var(--px));
+  border: 1px solid #ffffff24;
+  border-radius: calc(14 * var(--px));
+  color: #e4def2;
+  background: #211b36e8;
+  font-size: calc(13 * var(--px));
+  line-height: 1.5;
+  text-align: center;
+}
+.chip:disabled {
+  opacity: 0.45;
+  cursor: wait;
+}

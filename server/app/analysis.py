@@ -2,6 +2,7 @@
 
 모든 시간 값은 초 단위. 댄서 관점의 '8 count'는 4/4 기준 2마디(8박).
 """
+
 from __future__ import annotations
 
 import logging
@@ -68,7 +69,9 @@ def _beats_grid(y: np.ndarray, sr: int, stems: Dict[str, np.ndarray]):
     return beats, _downbeat_phase(beats, y, sr, stems)
 
 
-def _downbeat_phase(beats: np.ndarray, y: np.ndarray, sr: int, stems: Dict[str, np.ndarray], bpb: int = 4) -> np.ndarray:
+def _downbeat_phase(
+    beats: np.ndarray, y: np.ndarray, sr: int, stems: Dict[str, np.ndarray], bpb: int = 4
+) -> np.ndarray:
     """마디 첫 박 = 화성(코드) 변화 + 킥(드럼 저역)이 가장 강한 위상."""
     if len(beats) < 2 * bpb:
         return beats[::bpb]
@@ -78,13 +81,17 @@ def _downbeat_phase(beats: np.ndarray, y: np.ndarray, sr: int, stems: Dict[str, 
     if np.ndim(harm) == 0:
         harm = y
     chroma = librosa.feature.chroma_stft(y=harm, sr=sr, hop_length=HOP)
-    cs = librosa.util.sync(chroma, frames, aggregate=np.median)[:, 1 : len(beats) + 1]  # 열 i ↔ beat i
+    cs = librosa.util.sync(chroma, frames, aggregate=np.median)[
+        :, 1 : len(beats) + 1
+    ]  # 열 i ↔ beat i
     change = np.r_[0, np.linalg.norm(np.diff(cs, axis=1), axis=0)]
     score[: len(change)] += 2 * _norm(change[: len(score)])
     if "drums" in stems:
         S = np.abs(librosa.stft(stems["drums"], hop_length=HOP))
         low = S[librosa.fft_frequencies(sr=sr) < 120].sum(0)
-        score += _norm(np.array([low[max(0, f - 1) : f + 3].max() if f < len(low) else 0 for f in frames]))
+        score += _norm(
+            np.array([low[max(0, f - 1) : f + 3].max() if f < len(low) else 0 for f in frames])
+        )
     phase = int(np.argmax([score[p::bpb].mean() for p in range(bpb)]))
     return beats[phase::bpb]
 
@@ -97,12 +104,18 @@ def _norm(x: np.ndarray) -> np.ndarray:
 
 # ---------------------------------------------------------------- features
 
-def _beat_features(y: np.ndarray, stems: Dict[str, np.ndarray], sr: int, beats: np.ndarray) -> np.ndarray:
+
+def _beat_features(
+    y: np.ndarray, stems: Dict[str, np.ndarray], sr: int, beats: np.ndarray
+) -> np.ndarray:
     """beat 단위 특징: 음색(MFCC) + 화성(chroma) + stem별 에너지."""
     frames = librosa.time_to_frames(beats, sr=sr, hop_length=HOP)
     mfcc = librosa.feature.mfcc(y=y, sr=sr, hop_length=HOP, n_mfcc=13)
     chroma = librosa.feature.chroma_stft(y=y, sr=sr, hop_length=HOP)
-    feats = [librosa.util.sync(mfcc, frames), librosa.util.sync(chroma, frames, aggregate=np.median)]
+    feats = [
+        librosa.util.sync(mfcc, frames),
+        librosa.util.sync(chroma, frames, aggregate=np.median),
+    ]
     for s in stems.values():
         rms = librosa.feature.rms(y=s, hop_length=HOP)
         feats.append(librosa.amplitude_to_db(librosa.util.sync(rms, frames), ref=np.max) / 20.0)
@@ -121,7 +134,9 @@ def _novelty(F: np.ndarray, w: int = 8) -> np.ndarray:
     X = F / (np.linalg.norm(F, axis=0, keepdims=True) + 1e-9)
     S = X.T @ X
     g = np.exp(-0.5 * (np.linspace(-2, 2, 2 * w)) ** 2)
-    K = np.outer(g, g) * np.sign(np.outer(np.r_[-np.ones(w), np.ones(w)], np.r_[-np.ones(w), np.ones(w)]))
+    K = np.outer(g, g) * np.sign(
+        np.outer(np.r_[-np.ones(w), np.ones(w)], np.r_[-np.ones(w), np.ones(w)])
+    )
     P = np.pad(S, w, mode="edge")
     nov = np.array([np.sum(P[i : i + 2 * w, i : i + 2 * w] * K) for i in range(n)])
     nov[: w // 2 + 1] = 0  # 곡 시작/끝의 무음↔음악 전환은 구조 경계가 아님
@@ -131,6 +146,7 @@ def _novelty(F: np.ndarray, w: int = 8) -> np.ndarray:
 
 # ---------------------------------------------------------------- main
 
+
 def analyze(
     mix: np.ndarray,
     stems: Dict[str, np.ndarray],
@@ -139,7 +155,9 @@ def analyze(
     beat_method: str = "auto",
 ) -> dict:
     """mix: (ch, n) / stems: {name: (ch, n)} → 분석 JSON(dict)."""
-    to_mono = lambda a: librosa.resample(np.asarray(a, np.float32).mean(0), orig_sr=sr_in, target_sr=SR)
+    to_mono = lambda a: librosa.resample(
+        np.asarray(a, np.float32).mean(0), orig_sr=sr_in, target_sr=SR
+    )
     y = to_mono(mix)
     st = {k: to_mono(v) for k, v in stems.items()}
     duration = len(y) / SR
@@ -159,11 +177,20 @@ def analyze(
 
     nb = len(beats)
     if nb < 2:
-        return {"version": 1, "duration": duration, "error": "not enough beats detected", "stems": list(stems)}
+        return {
+            "version": 1,
+            "duration": duration,
+            "error": "not enough beats detected",
+            "stems": list(stems),
+        }
     d = np.diff(beats)
     ibi = float(d[(d > 0.5 * np.median(d)) & (d < 1.5 * np.median(d))].mean())
     tempo = 60.0 / ibi
-    db_idx = np.unique([int(np.argmin(np.abs(beats - d))) for d in downbeats]) if len(downbeats) else np.array([0])
+    db_idx = (
+        np.unique([int(np.argmin(np.abs(beats - d))) for d in downbeats])
+        if len(downbeats)
+        else np.array([0])
+    )
     bpb = int(np.clip(np.round(np.median(np.diff(db_idx))) if len(db_idx) > 1 else 4, 2, 7))
 
     # 2) 8 count anchor: 첫 downbeat 또는 한 마디 뒤 중 구조 경계와 더 잘 맞는 쪽
@@ -173,8 +200,13 @@ def analyze(
 
     def peakness(a: int) -> float:
         # 후보 위치의 novelty가 한 마디 앞/뒤보다 얼마나 더 높은가 (구간은 보통 8 count의 1에서 바뀜)
-        return sum(max(0.0, nov[i] - max(nov[i - bpb] if i >= bpb else 0, nov[i + bpb] if i + bpb < nb else 0))
-                   for i in range(a, nb, 8))
+        return sum(
+            max(
+                0.0,
+                nov[i] - max(nov[i - bpb] if i >= bpb else 0, nov[i + bpb] if i + bpb < nb else 0),
+            )
+            for i in range(a, nb, 8)
+        )
 
     anchor = max(sorted({first, (first + bpb) % 8}), key=peakness)
 
@@ -182,7 +214,14 @@ def analyze(
     db_set = set(int(i) for i in db_idx)
     for i, t in enumerate(beats):
         k = i - anchor
-        beat_list.append({"t": round(float(t), 3), "count": int(k % 8) + 1, "eight": int(k // 8), "isDownbeat": i in db_set})
+        beat_list.append(
+            {
+                "t": round(float(t), 3),
+                "count": int(k % 8) + 1,
+                "eight": int(k // 8),
+                "isDownbeat": i in db_set,
+            }
+        )
 
     # eight-count 목록
     eights = []
@@ -191,12 +230,14 @@ def analyze(
         starts = [0] + starts  # 도입부(pickup)
     for j, s in enumerate(starts):
         e = starts[j + 1] if j + 1 < len(starts) else None
-        eights.append({
-            "index": int((s - anchor) // 8),
-            "start": round(float(beats[s]), 3),
-            "end": round(float(beats[e]) if e is not None else duration, 3),
-            "beat": s,
-        })
+        eights.append(
+            {
+                "index": int((s - anchor) // 8),
+                "start": round(float(beats[s]), 3),
+                "end": round(float(beats[e]) if e is not None else duration, 3),
+                "beat": s,
+            }
+        )
 
     # 3) 구조(section): 8 count 경계 중 novelty 피크
     en = np.array([nov[e["beat"]] for e in eights]) if eights else np.zeros(0)
@@ -234,8 +275,19 @@ def analyze(
         if label is None:
             label = chr(ord("A") + len(protos)) if len(protos) < 26 else "Z"
             protos.append((label, v))
-        active = [k for k in stem_names if seg_rms(rms_st[k], t0, t1) > 0.1 * (rms_st[k].max() + 1e-9)]
-        sections.append({"label": label, "start": t0, "end": t1, "eights": b - a, "loudness": seg_rms(rms_mix, t0, t1), "activeStems": active})
+        active = [
+            k for k in stem_names if seg_rms(rms_st[k], t0, t1) > 0.1 * (rms_st[k].max() + 1e-9)
+        ]
+        sections.append(
+            {
+                "label": label,
+                "start": t0,
+                "end": t1,
+                "eights": b - a,
+                "loudness": seg_rms(rms_mix, t0, t1),
+                "activeStems": active,
+            }
+        )
 
     # 같은 라벨이 연속되면 하나로 합치고, 한 8 count도 안 되는 꼬리는 앞 구간에 붙인다
     merged: List[dict] = []
@@ -243,9 +295,17 @@ def analyze(
         tail = s["end"] - s["start"] < 8 * ibi * 0.9
         if merged and (s["label"] == merged[-1]["label"] or tail):
             m = merged[-1]
-            m["loudness"] = max(m["loudness"], s["loudness"]) if tail else seg_rms(rms_mix, m["start"], s["end"])
+            m["loudness"] = (
+                max(m["loudness"], s["loudness"])
+                if tail
+                else seg_rms(rms_mix, m["start"], s["end"])
+            )
             m["end"], m["eights"] = s["end"], m["eights"] + s["eights"]
-            m["activeStems"] = [k for k in stem_names if k in m["activeStems"] or (not tail and k in s["activeStems"])]
+            m["activeStems"] = [
+                k
+                for k in stem_names
+                if k in m["activeStems"] or (not tail and k in s["activeStems"])
+            ]
         else:
             merged.append(s)
     sections = merged
@@ -255,7 +315,9 @@ def analyze(
         lo_n = np.clip((librosa.amplitude_to_db(lo + 1e-9, ref=lo.max()) + 12) / 12, 0, 1)
         for s, e in zip(sections, lo_n):
             s["energy"] = round(float(e), 3)
-            s["loudness"] = round(float(librosa.amplitude_to_db(np.array([s["loudness"] + 1e-9]), ref=lo.max())[0]), 1)
+            s["loudness"] = round(
+                float(librosa.amplitude_to_db(np.array([s["loudness"] + 1e-9]), ref=lo.max())[0]), 1
+            )
 
     # 4) phrase: section 안에서 4 × 8count(=32박) 단위
     phrases = []
@@ -263,7 +325,14 @@ def analyze(
         idx = [j for j, e in enumerate(eights) if s["start"] <= e["start"] < s["end"]]
         for k in range(0, len(idx), 4):
             grp = idx[k : k + 4]
-            phrases.append({"start": eights[grp[0]]["start"], "end": eights[grp[-1]]["end"], "section": s["label"], "eights": len(grp)})
+            phrases.append(
+                {
+                    "start": eights[grp[0]]["start"],
+                    "end": eights[grp[-1]]["end"],
+                    "section": s["label"],
+                    "eights": len(grp),
+                }
+            )
 
     # 5) accent: 드럼(없으면 믹스) onset 중 강한 것 / 정박 vs 엇박
     src = st.get("drums", y)
@@ -279,19 +348,23 @@ def analyze(
                 continue
             t = float(librosa.frames_to_time(f, sr=SR, hop_length=HOP))
             bi = int(np.argmin(np.abs(beats - t)))
-            accents.append({
-                "t": round(t, 3),
-                "strength": round(float(sv / smax), 3),
-                "count": beat_list[bi]["count"],
-                "offbeat": bool(abs(beats[bi] - t) > 0.25 * ibi),
-            })
+            accents.append(
+                {
+                    "t": round(t, 3),
+                    "strength": round(float(sv / smax), 3),
+                    "count": beat_list[bi]["count"],
+                    "offbeat": bool(abs(beats[bi] - t) > 0.25 * ibi),
+                }
+            )
 
     # 6) 음압 envelope (0..1, -60dB..0dB) — 앱 시각화·AI intervention 입력
     hop_env = SR // ENV_RATE
 
     def env(sig):
         r = librosa.feature.rms(y=sig, frame_length=hop_env * 2, hop_length=hop_env)[0]
-        return np.round(np.clip((librosa.amplitude_to_db(r + 1e-9, ref=1.0) + 60) / 60, 0, 1), 3).tolist()
+        return np.round(
+            np.clip((librosa.amplitude_to_db(r + 1e-9, ref=1.0) + 60) / 60, 0, 1), 3
+        ).tolist()
 
     envelope = {"rate": ENV_RATE, "mix": env(y), "stems": {k: env(v) for k, v in st.items()}}
 
@@ -303,7 +376,14 @@ def analyze(
         for e in eights:
             on = seg_rms(rms_st[k], e["start"], e["end"]) > 0.1 * ref
             if prev is not None and on != prev:
-                events.append({"t": e["start"], "stem": k, "type": "enter" if on else "exit", "eight": e["index"]})
+                events.append(
+                    {
+                        "t": e["start"],
+                        "stem": k,
+                        "type": "enter" if on else "exit",
+                        "eight": e["index"],
+                    }
+                )
             prev = on
     events.sort(key=lambda x: x["t"])
 

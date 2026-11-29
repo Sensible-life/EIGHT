@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="112" height="132" viewBox="38 -10 112 132" fill="none" role="img" aria-label="Floating character">
+<defs>
+<filter id="filter0_d_484_1075" x="30" y="-15" width="135" height="150" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix" />
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha" />
+<feOffset dx="0.777" dy="4.662" />
+<feGaussianBlur stdDeviation="3.108" />
+<feComposite in2="hardAlpha" operator="out" />
+<feColorMatrix type="matrix" values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.3 0" />
+<feBlend mode="normal" in2="BackgroundImageFix" result="effect1_dropShadow_484_1075" />
+<feBlend mode="normal" in="SourceGraphic" in2="effect1_dropShadow_484_1075" result="shape" />
+</filter>
+<linearGradient id="paint0_linear_484_1075" x1="-6.24843" y1="17.7179" x2="172.073" y2="130.021" gradientUnits="userSpaceOnUse">
+<stop stop-color="#DCCBFF" />
+<stop offset="0.5" stop-color="#BFD1FF" />
+<stop offset="1" stop-color="#FFBDF3" />
+</linearGradient>
+</defs>
+<style>
+.ghost-drift { animation: ghost-drift 7.2s ease-in-out infinite; }
+.ghost-lean { transform-origin: 94px 35px; animation: ghost-lean 7.2s ease-in-out infinite; }
+.ghost-ring { transform-origin: 94px 58px; animation: ghost-ring 7.2s ease-in-out infinite; }
+.ghost-face { animation: ghost-face 7.2s ease-in-out infinite; }
+.ghost-eye { transform-box: fill-box; transform-origin: center; animation: ghost-blink 5.6s linear infinite; }
+@keyframes ghost-drift {
+ 0%,100% {transform:translate(-15px,4px)}
+ 25% {transform:translate(7px,-12px)}
+ 50% {transform:translate(18px,1px)}
+ 75% {transform:translate(-3px,-8px)}
+}
+@keyframes ghost-lean {
+ 0%,100% {transform:rotate(5deg)}
+ 25% {transform:rotate(9deg)}
+ 50% {transform:rotate(-5deg)}
+ 75% {transform:rotate(-9deg)}
+}
+@keyframes ghost-ring {
+ 0%,100% {transform:translate(-2px,2px) rotate(-4deg)}
+ 25% {transform:translate(-5px,4px) rotate(-8deg)}
+ 50% {transform:translate(2px,-1px) rotate(4deg)}
+ 75% {transform:translate(5px,3px) rotate(8deg)}
+}
+@keyframes ghost-face {
+ 0%,100% {transform:translate(1px,0)}
+ 25% {transform:translate(3px,-1px)}
+ 50% {transform:translate(-1px,1px)}
+ 75% {transform:translate(-3px,0)}
+}
+@keyframes ghost-blink {
+ 0%,40%,44%,72%,76%,100% {transform:scaleY(1)}
+ 42%,74% {transform:scaleY(.08)}
+}
+.motion-still {display:none}
+@media (prefers-reduced-motion: reduce) {
+ .motion-live {display:none}
+ .motion-still {display:inline}
+}
+
+/* Preserve the original contour; stretch the whole smooth droplet with equal area. */
+.ghost-liquid { transform-origin: 94px 54px; animation: droplet-elastic 7.2s ease-in-out infinite; }
+@keyframes droplet-elastic {
+ 0%,50%,100% {transform:scale(1,1)}
+ 15%,65% {transform:scale(.982,1.01833)}
+ 28%,78% {transform:scale(1.012,.98814)}
+ 38%,88% {transform:scale(.996,1.00402)}
+}
+
+/* Position is owned by the shared figure-eight orbit. */
+.ghost-drift { animation: none; }
+</style><g class="motion-still"><g filter="url(#filter0_d_484_1075)">
+<path d="M137.6 45.354C137.6 69.544 117.99 108.068 93.8 108.068C69.6099 108.068 50 69.544 50 45.354C50 21.1639 69.6099 1.55396 93.8 1.55396C117.99 1.55396 137.6 21.1639 137.6 45.354Z" fill="url(#paint0_linear_484_1075)" />
+</g>
+<ellipse cx="77.8541" cy="28.1395" rx="3.9635" ry="4.68414" fill="white" />
+<path d="M99.8317 42.1919C99.8317 44.6411 96.7667 45.7951 92.9857 45.7951C89.2047 45.7951 86.1396 44.6411 86.1396 42.1919" stroke-width="0.42" stroke-linecap="round" stroke="white" />
+<ellipse cx="108.122" cy="28.1397" rx="3.9635" ry="4.68414" fill="white" />
+</g><g class="motion-live ghost-drift" id="ghost-drift"><g class="ghost-lean" id="ghost-lean"><g class="ghost-liquid" id="ghost-liquid"><g filter="url(#filter0_d_484_1075)" id="ghost-body">
+<path d="M137.6 45.354C137.6 69.544 117.99 108.068 93.8 108.068C69.6099 108.068 50 69.544 50 45.354C50 21.1639 69.6099 1.55396 93.8 1.55396C117.99 1.55396 137.6 21.1639 137.6 45.354Z" fill="url(#paint0_linear_484_1075)" />
+</g>
+<g class="ghost-face" id="ghost-face"><ellipse cx="77.8541" cy="28.1395" rx="3.9635" ry="4.68414" fill="white" class="ghost-eye" />
+<path d="M99.8317 42.1919C99.8317 44.6411 96.7667 45.7951 92.9857 45.7951C89.2047 45.7951 86.1396 44.6411 86.1396 42.1919" stroke-width="0.42" stroke-linecap="round" stroke="white" />
+<ellipse cx="108.122" cy="28.1397" rx="3.9635" ry="4.68414" fill="white" class="ghost-eye" />
+</g></g></g></g></svg>

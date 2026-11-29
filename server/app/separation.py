@@ -3,6 +3,7 @@
 Separator 인터페이스로 감싸 두었기 때문에 Demucs 설정(모델/shifts/overlap/segment)을
 바꾸거나, 나중에 다른 모델(BS-RoFormer 등)을 같은 자리에 끼워 넣을 수 있다.
 """
+
 from __future__ import annotations
 
 import threading
@@ -18,7 +19,9 @@ ProgressFn = Callable[[float], None]
 @dataclass
 class SeparationConfig:
     provider: str = "demucs"
-    lalal_mode: str = "vocals"  # vocals: 2 | four_stem: 4 (legacy) | multistem: selected instruments
+    lalal_mode: str = (
+        "vocals"  # vocals: 2 | four_stem: 4 (legacy) | multistem: selected instruments
+    )
     extraction_level: str = "clear_cut"
     lalal_stems: Optional[list[str]] = None
     split_vocals: bool = False
@@ -53,7 +56,9 @@ class Separator(Protocol):
     sources: list
     samplerate: int
 
-    def separate(self, audio: np.ndarray, sr: int, progress: Optional[ProgressFn] = None) -> Dict[str, np.ndarray]:
+    def separate(
+        self, audio: np.ndarray, sr: int, progress: Optional[ProgressFn] = None
+    ) -> Dict[str, np.ndarray]:
         """audio: (channels, samples) float32 → {stem_name: (channels, samples)}"""
         ...
 

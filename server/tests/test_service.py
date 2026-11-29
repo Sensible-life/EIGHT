@@ -5,14 +5,15 @@ import unittest
 from pathlib import Path
 from fastapi.testclient import TestClient
 from app.main import app
-from app import service
+from app.service import database as service
+from app.service.security import _attempts
 
 class ServiceTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.old = service.DB
         service.DB = Path(self.tmp.name) / 'service.sqlite'
-        service._attempts.clear()
+        _attempts.clear()
         service.initialize()
         self.client = TestClient(app)
         def register(name):

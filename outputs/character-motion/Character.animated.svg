@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xhtml="http://www.w3.org/1999/xhtml" width="567" height="420" viewBox="-46 -42 281 208" fill="none" role="img" aria-label="은은한 탄성으로 부드럽게 이동하는 물방울 캐릭터">
+<defs>
+<filter id="filter0_d_484_1075" x="30" y="-15" width="135" height="150" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix" />
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha" />
+<feOffset dx="0.777" dy="4.662" />
+<feGaussianBlur stdDeviation="3.108" />
+<feComposite in2="hardAlpha" operator="out" />
+<feColorMatrix type="matrix" values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.3 0" />
+<feBlend mode="normal" in2="BackgroundImageFix" result="effect1_dropShadow_484_1075" />
+<feBlend mode="normal" in="SourceGraphic" in2="effect1_dropShadow_484_1075" result="shape" />
+</filter>
+<filter id="filter1_d_484_1075" x="1.69699" y="15.8915" width="186.468" height="89.976" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix" />
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha" />
+<feOffset dx="0.6475" dy="3.885" />
+<feGaussianBlur stdDeviation="2.59" />
+<feComposite in2="hardAlpha" operator="out" />
+<feColorMatrix type="matrix" values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.3 0" />
+<feBlend mode="normal" in2="BackgroundImageFix" result="effect1_dropShadow_484_1075" />
+<feBlend mode="normal" in="SourceGraphic" in2="effect1_dropShadow_484_1075" result="shape" />
+</filter>
+<clipPath id="paint1_angular_484_1075_clip_path"><rect x="-3.9241" y="0.913038" width="196.415" height="112.163" shape-rendering="crispEdges" /></clipPath><linearGradient id="paint0_linear_484_1075" x1="-6.24843" y1="17.7179" x2="172.073" y2="130.021" gradientUnits="userSpaceOnUse">
+<stop stop-color="#DCCBFF" />
+<stop offset="0.5" stop-color="#BFD1FF" />
+<stop offset="1" stop-color="#FFBDF3" />
+</linearGradient>
+</defs>
+<style>
+.ghost-drift { animation: ghost-drift 7.2s ease-in-out infinite; }
+.ghost-lean { transform-origin: 94px 35px; animation: ghost-lean 7.2s ease-in-out infinite; }
+.ghost-ring { transform-origin: 94px 58px; animation: ghost-ring 7.2s ease-in-out infinite; }
+.ghost-face { animation: ghost-face 7.2s ease-in-out infinite; }
+.ghost-eye { transform-box: fill-box; transform-origin: center; animation: ghost-blink 5.6s linear infinite; }
+@keyframes ghost-drift {
+ 0%,100% {transform:translate(-15px,4px)}
+ 25% {transform:translate(7px,-12px)}
+ 50% {transform:translate(18px,1px)}
+ 75% {transform:translate(-3px,-8px)}
+}
+@keyframes ghost-lean {
+ 0%,100% {transform:rotate(5deg)}
+ 25% {transform:rotate(9deg)}
+ 50% {transform:rotate(-5deg)}
+ 75% {transform:rotate(-9deg)}
+}
+@keyframes ghost-ring {
+ 0%,100% {transform:translate(-2px,2px) rotate(-4deg)}
+ 25% {transform:translate(-5px,4px) rotate(-8deg)}
+ 50% {transform:translate(2px,-1px) rotate(4deg)}
+ 75% {transform:translate(5px,3px) rotate(8deg)}
+}
+@keyframes ghost-face {
+ 0%,100% {transform:translate(1px,0)}
+ 25% {transform:translate(3px,-1px)}
+ 50% {transform:translate(-1px,1px)}
+ 75% {transform:translate(-3px,0)}
+}
+@keyframes ghost-blink {
+ 0%,40%,44%,72%,76%,100% {transform:scaleY(1)}
+ 42%,74% {transform:scaleY(.08)}
+}
+.motion-still {display:none}
+@media (prefers-reduced-motion: reduce) {
+ .motion-live {display:none}
+ .motion-still {display:inline}
+}
+
+/* Preserve the original contour; stretch the whole smooth droplet with equal area. */
+.ghost-liquid { transform-origin: 94px 54px; animation: droplet-elastic 7.2s ease-in-out infinite; }
+@keyframes droplet-elastic {
+ 0%,50%,100% {transform:scale(1,1)}
+ 15%,65% {transform:scale(.982,1.01833)}
+ 28%,78% {transform:scale(1.012,.98814)}
+ 38%,88% {transform:scale(.996,1.00402)}
+}
+</style><g class="motion-still"><g filter="url(#filter0_d_484_1075)">
+<path d="M137.6 45.354C137.6 69.544 117.99 108.068 93.8 108.068C69.6099 108.068 50 69.544 50 45.354C50 21.1639 69.6099 1.55396 93.8 1.55396C117.99 1.55396 137.6 21.1639 137.6 45.354Z" fill="url(#paint0_linear_484_1075)" />
+</g>
+<ellipse cx="77.8541" cy="28.1395" rx="3.9635" ry="4.68414" fill="white" />
+<path d="M99.8317 42.1919C99.8317 44.6411 96.7667 45.7951 92.9857 45.7951C89.2047 45.7951 86.1396 44.6411 86.1396 42.1919" stroke-width="0.42" stroke-linecap="round" stroke="white" />
+<ellipse cx="108.122" cy="28.1397" rx="3.9635" ry="4.68414" fill="white" />
+<g filter="url(#filter1_d_484_1075)">
+<mask id="still_stroke0_484_1075" fill="white">
+<path d="M182.095 20.3407C185.669 28.9031 149.252 52.2547 100.755 72.498C52.2575 92.7413 10.0454 102.211 6.47137 93.6481C3.5698 86.6968 27.0265 69.9979 61.9062 53.1282C69.9899 49.2185 78.6871 45.2997 87.812 41.4908C97.5443 37.4285 107.023 33.8 115.988 30.6641C151.695 18.1732 179.239 13.4966 182.095 20.3407Z" />
+</mask>
+<mask id="still_stroke1_484_1075">
+<path d="M182.095 20.3407C185.669 28.9031 149.252 52.2547 100.755 72.498C52.2575 92.7413 10.0454 102.211 6.47137 93.6481C3.5698 86.6968 27.0265 69.9979 61.9062 53.1282C69.9899 49.2185 78.6871 45.2997 87.812 41.4908C97.5443 37.4285 107.023 33.8 115.988 30.6641C151.695 18.1732 179.239 13.4966 182.095 20.3407Z" stroke-width="1.2" stroke="white" mask="url(#still_stroke0_484_1075)" />
+</mask>
+<g clip-path="url(#paint1_angular_484_1075_clip_path)" data-figma-skip-parse="true" mask="url(#still_stroke1_484_1075)"><g transform="matrix(-0.0712615 0.0201272 -0.0438995 -0.103603 105.842 51.8679)"><foreignObject x="-1509.56" y="-1509.56" width="3019.12" height="3019.12"><xhtml:div style="background:conic-gradient(from 90deg,rgba(191, 209, 255, 0.7) 0deg,rgba(191, 209, 255, 0) 5.67293deg,rgba(191, 209, 255, 0) 158.927deg,rgba(191, 209, 255, 0.8) 169.055deg,rgba(191, 209, 255, 0.7) 360deg);height:100%;width:100%;opacity:1" /></foreignObject></g></g><path d="M182.095 20.3407C185.669 28.9031 149.252 52.2547 100.755 72.498C52.2575 92.7413 10.0454 102.211 6.47137 93.6481C3.5698 86.6968 27.0265 69.9979 61.9062 53.1282C69.9899 49.2185 78.6871 45.2997 87.812 41.4908C97.5443 37.4285 107.023 33.8 115.988 30.6641C151.695 18.1732 179.239 13.4966 182.095 20.3407Z" stroke-width="1.2" stroke="black" stroke-opacity="0" data-figma-gradient-stroke="{&quot;type&quot;:&quot;GRADIENT_ANGULAR&quot;,&quot;stops&quot;:[{&quot;color&quot;:{&quot;r&quot;:0.74901962280273438,&quot;g&quot;:0.81960785388946533,&quot;b&quot;:1.0,&quot;a&quot;:0.0},&quot;position&quot;:0.015758151188492775},{&quot;color&quot;:{&quot;r&quot;:0.74901962280273438,&quot;g&quot;:0.81960785388946533,&quot;b&quot;:1.0,&quot;a&quot;:0.0},&quot;position&quot;:0.44146305322647095},{&quot;color&quot;:{&quot;r&quot;:0.74901962280273438,&quot;g&quot;:0.81960785388946533,&quot;b&quot;:1.0,&quot;a&quot;:0.80000001192092896},&quot;position&quot;:0.46959686279296875},{&quot;color&quot;:{&quot;r&quot;:0.74901962280273438,&quot;g&quot;:0.81960785388946533,&quot;b&quot;:1.0,&quot;a&quot;:0.69999998807907104},&quot;position&quot;:1.0}],&quot;transform&quot;:{&quot;m00&quot;:-142.52308654785156,&quot;m01&quot;:-87.798988342285156,&quot;m02&quot;:221.00331115722656,&quot;m10&quot;:40.254444122314453,&quot;m11&quot;:-207.20550537109375,&quot;m12&quot;:135.34341430664062},&quot;opacity&quot;:1.0,&quot;blendMode&quot;:&quot;NORMAL&quot;,&quot;stopsVar&quot;:[{&quot;color&quot;:{&quot;r&quot;:0.74901962280273438,&quot;g&quot;:0.81960785388946533,&quot;b&quot;:1.0,&quot;a&quot;:0.0},&quot;position&quot;:0.015758151188492775},{&quot;color&quot;:{&quot;r&quot;:0.74901962280273438,&quot;g&quot;:0.81960785388946533,&quot;b&quot;:1.0,&quot;a&quot;:0.0},&quot;position&quot;:0.44146305322647095},{&quot;color&quot;:{&quot;r&quot;:0.74901962280273438,&quot;g&quot;:0.81960785388946533,&quot;b&quot;:1.0,&quot;a&quot;:0.80000001192092896},&quot;position&quot;:0.46959686279296875},{&quot;color&quot;:{&quot;r&quot;:0.74901962280273438,&quot;g&quot;:0.81960785388946533,&quot;b&quot;:1.0,&quot;a&quot;:0.69999998807907104},&quot;position&quot;:1.0}],&quot;visible&quot;:true}" mask="url(#still_stroke0_484_1075)" />
+</g>
+</g><g class="motion-live ghost-drift" id="ghost-drift"><g class="ghost-lean" id="ghost-lean"><g class="ghost-liquid" id="ghost-liquid"><g filter="url(#filter0_d_484_1075)" id="ghost-body">
+<path d="M137.6 45.354C137.6 69.544 117.99 108.068 93.8 108.068C69.6099 108.068 50 69.544 50 45.354C50 21.1639 69.6099 1.55396 93.8 1.55396C117.99 1.55396 137.6 21.1639 137.6 45.354Z" fill="url(#paint0_linear_484_1075)" />
+</g>
+<g class="ghost-face" id="ghost-face"><ellipse cx="77.8541" cy="28.1395" rx="3.9635" ry="4.68414" fill="white" class="ghost-eye" />
+<path d="M99.8317 42.1919C99.8317 44.6411 96.7667 45.7951 92.9857 45.7951C89.2047 45.7951 86.1396 44.6411 86.1396 42.1919" stroke-width="0.42" stroke-linecap="round" stroke="white" />
+<ellipse cx="108.122" cy="28.1397" rx="3.9635" ry="4.68414" fill="white" class="ghost-eye" />
+</g></g><g class="ghost-ring" id="ghost-ring"><g filter="url(#filter1_d_484_1075)">
+<mask id="stroke0_484_1075" fill="white">
+<path d="M182.095 20.3407C185.669 28.9031 149.252 52.2547 100.755 72.498C52.2575 92.7413 10.0454 102.211 6.47137 93.6481C3.5698 86.6968 27.0265 69.9979 61.9062 53.1282C69.9899 49.2185 78.6871 45.2997 87.812 41.4908C97.5443 37.4285 107.023 33.8 115.988 30.6641C151.695 18.1732 179.239 13.4966 182.095 20.3407Z" />
+</mask>
+<mask id="stroke1_484_1075">
+<path d="M182.095 20.3407C185.669 28.9031 149.252 52.2547 100.755 72.498C52.2575 92.7413 10.0454 102.211 6.47137 93.6481C3.5698 86.6968 27.0265 69.9979 61.9062 53.1282C69.9899 49.2185 78.6871 45.2997 87.812 41.4908C97.5443 37.4285 107.023 33.8 115.988 30.6641C151.695 18.1732 179.239 13.4966 182.095 20.3407Z" stroke-width="1.2" stroke="white" mask="url(#stroke0_484_1075)" />
+</mask>
+<g clip-path="url(#paint1_angular_484_1075_clip_path)" data-figma-skip-parse="true" mask="url(#stroke1_484_1075)"><g transform="matrix(-0.0712615 0.0201272 -0.0438995 -0.103603 105.842 51.8679)"><foreignObject x="-1509.56" y="-1509.56" width="3019.12" height="3019.12"><xhtml:div style="background:conic-gradient(from 90deg,rgba(191, 209, 255, 0.7) 0deg,rgba(191, 209, 255, 0) 5.67293deg,rgba(191, 209, 255, 0) 158.927deg,rgba(191, 209, 255, 0.8) 169.055deg,rgba(191, 209, 255, 0.7) 360deg);height:100%;width:100%;opacity:1" /></foreignObject></g></g><path d="M182.095 20.3407C185.669 28.9031 149.252 52.2547 100.755 72.498C52.2575 92.7413 10.0454 102.211 6.47137 93.6481C3.5698 86.6968 27.0265 69.9979 61.9062 53.1282C69.9899 49.2185 78.6871 45.2997 87.812 41.4908C97.5443 37.4285 107.023 33.8 115.988 30.6641C151.695 18.1732 179.239 13.4966 182.095 20.3407Z" stroke-width="1.2" stroke="black" stroke-opacity="0" data-figma-gradient-stroke="{&quot;type&quot;:&quot;GRADIENT_ANGULAR&quot;,&quot;stops&quot;:[{&quot;color&quot;:{&quot;r&quot;:0.74901962280273438,&quot;g&quot;:0.81960785388946533,&quot;b&quot;:1.0,&quot;a&quot;:0.0},&quot;position&quot;:0.015758151188492775},{&quot;color&quot;:{&quot;r&quot;:0.74901962280273438,&quot;g&quot;:0.81960785388946533,&quot;b&quot;:1.0,&quot;a&quot;:0.0},&quot;position&quot;:0.44146305322647095},{&quot;color&quot;:{&quot;r&quot;:0.74901962280273438,&quot;g&quot;:0.81960785388946533,&quot;b&quot;:1.0,&quot;a&quot;:0.80000001192092896},&quot;position&quot;:0.46959686279296875},{&quot;color&quot;:{&quot;r&quot;:0.74901962280273438,&quot;g&quot;:0.81960785388946533,&quot;b&quot;:1.0,&quot;a&quot;:0.69999998807907104},&quot;position&quot;:1.0}],&quot;transform&quot;:{&quot;m00&quot;:-142.52308654785156,&quot;m01&quot;:-87.798988342285156,&quot;m02&quot;:221.00331115722656,&quot;m10&quot;:40.254444122314453,&quot;m11&quot;:-207.20550537109375,&quot;m12&quot;:135.34341430664062},&quot;opacity&quot;:1.0,&quot;blendMode&quot;:&quot;NORMAL&quot;,&quot;stopsVar&quot;:[{&quot;color&quot;:{&quot;r&quot;:0.74901962280273438,&quot;g&quot;:0.81960785388946533,&quot;b&quot;:1.0,&quot;a&quot;:0.0},&quot;position&quot;:0.015758151188492775},{&quot;color&quot;:{&quot;r&quot;:0.74901962280273438,&quot;g&quot;:0.81960785388946533,&quot;b&quot;:1.0,&quot;a&quot;:0.0},&quot;position&quot;:0.44146305322647095},{&quot;color&quot;:{&quot;r&quot;:0.74901962280273438,&quot;g&quot;:0.81960785388946533,&quot;b&quot;:1.0,&quot;a&quot;:0.80000001192092896},&quot;position&quot;:0.46959686279296875},{&quot;color&quot;:{&quot;r&quot;:0.74901962280273438,&quot;g&quot;:0.81960785388946533,&quot;b&quot;:1.0,&quot;a&quot;:0.69999998807907104},&quot;position&quot;:1.0}],&quot;visible&quot;:true}" mask="url(#stroke0_484_1075)" />
+</g>
+</g></g></g></svg>
