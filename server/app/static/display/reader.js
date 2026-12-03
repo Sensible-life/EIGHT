@@ -1,7 +1,7 @@
 import { $, fill, pct } from './dom.js';
 import { ROOM_RE } from './session.js';
 import { createWebcamRecorder } from './recording.js';
-export async function startReader({ session, state, notice, answer, setHold }) {
+export async function startReader({ session, state, notice, answer, setHold, inspector }) {
   const { isDemo, joined, room, wsBase } = session;
   const lib = await import('/static/tracking.js'),
     { DisplayTracker, webPoseEvent, SKELETON_EDGES } = lib;
@@ -25,10 +25,24 @@ export async function startReader({ session, state, notice, answer, setHold }) {
     video,
     room,
     isCamera: () => camera,
+    onStart: () => {
+      tracker.resetMovement();
+      frame = null; // never publish the cached movement from before this take
+    },
+    onStop: (origin) => tracker.recordedWindows().map(({sampleCamera, ...w}) => ({ ...w, videoTimes: sampleCamera?.map(t => Math.round(Math.max(0, t - origin) * 1000) / 1000) })),
     send: (packet) => {
       if (sender?.readyState === WebSocket.OPEN) sender.send(JSON.stringify(packet));
     },
   });
+  let previewUntil=0;
+  const previewCanvas=document.createElement('canvas');
+  setInterval(()=>{
+    if(!joined || performance.now()>previewUntil || sender?.readyState!==WebSocket.OPEN || sender.bufferedAmount>65536 || video.readyState<2 || !video.videoWidth) return;
+    previewCanvas.width=320; previewCanvas.height=Math.round(320*video.videoHeight/video.videoWidth);
+    previewCanvas.getContext('2d').drawImage(video,0,0,previewCanvas.width,previewCanvas.height);
+    const image=previewCanvas.toDataURL('image/jpeg',.5);
+    if(image.length<65000) sender.send(JSON.stringify({type:'camera_preview',image}));
+  },1000);
   const isAsking = () => state.proposalKind === 'help';
   const openSender = () => {
     sender = new WebSocket(`${wsBase}/${joined ? 'camera' : 'publish'}${isDemo ? '?demo=1' : ''}`); // a demo room asks sooner
@@ -40,6 +54,7 @@ export async function startReader({ session, state, notice, answer, setHold }) {
           phone = p;
           phoneAt = performance.now();
         }
+        if (data.type === 'preview_request') previewUntil=performance.now()+(data.enabled?3000:0);
         if (data.type === 'record_command') void recording.handleCommand(data);
       } catch {}
     };
@@ -55,7 +70,11 @@ export async function startReader({ session, state, notice, answer, setHold }) {
   };
   openSender();
   setInterval(() => {
-    if (sender?.readyState === WebSocket.OPEN && frame) sender.send(JSON.stringify(frame.packet));
+    if (sender?.readyState === WebSocket.OPEN && frame) {
+      const packet = { ...frame.packet, recording: recording.isRecording };
+      sender.send(JSON.stringify(packet));
+      inspector?.webcam(packet);
+    }
   }, 250);
   if (!joined && !isDemo)
     setInterval(async () => {
@@ -81,12 +100,23 @@ export async function startReader({ session, state, notice, answer, setHold }) {
     beat = bpm >= 40 && bpm <= 240 ? 60 / bpm : null;
     beatFrom = performance.now();
   };
-  const musicNow = (tMs) =>
-    phone?.playing && phone.position !== null
-      ? phone.position + (tMs - phoneAt) / 1000
-      : beat
-        ? (tMs - beatFrom) / 1000
-        : null;
+  // Never extrapolate a stale phone clock or invent a tempo for a connected song.
+  const musicState = (tMs) => {
+    if (joined) {
+      if (!phone || tMs - phoneAt > 1000 || !phone.playing || !Number.isFinite(phone.position) || !Number.isFinite(phone.rate))
+        return { musicT: null, beatS: null, playing: false, beatWindows: [] };
+      let position = phone.position + Math.max(0, tMs - phoneAt) / 1000 * phone.rate;
+      // After an unseen loop wrap, wait for the next phone snapshot rather than infer across it.
+      if (phone.loop && position >= phone.loop.end) return { musicT: null, beatS: null, playing: false, beatWindows: [] };
+      const windows = phone.beatWindows ?? [], current = windows.find(w => position >= w.start && position < w.end);
+      return { musicT: position, beatS: current ? (current.end - current.start) / 4 : null,
+        beatTimes: current?.beats, playing: true, rate: phone.rate, beatWindows: windows };
+    }
+    if (!beat) return { musicT: null, beatS: null, playing: true, beatWindows: [] };
+    const position = Math.max(0, (tMs - beatFrom) / 1000), length = beat * 4;
+    const start = Math.floor(position / length) * length;
+    return { musicT: position, beatS: beat, playing: true, rate: 1, beatWindows: [{ start, end: start + length }, { start: start + length, end: start + 2 * length }] };
+  };
   const mirror = (on) => {
     for (const el of [video, overlay]) el.style.transform = on ? 'scaleX(-1)' : 'none';
   };
@@ -164,10 +194,10 @@ export async function startReader({ session, state, notice, answer, setHold }) {
         idea = null;
       } // then try it
       else if (!['still', 'dance', 'yes'].includes(cue) && t >= DEMO_TRY_S) go('dance', now);
+      const musicT = (now - start) / 1000, length = BEAT_S * 4, boundary = Math.floor(musicT / length) * length;
       read(figureEvent(now, ++seq, demoFigure(cue, (now - since) / 1000)), {
-        musicT: (now - start) / 1000,
-        beatS: BEAT_S,
-        playing: true,
+        musicT, beatS: BEAT_S, playing: true, rate: 1,
+        beatWindows: [{ start: boundary, end: boundary + length }, { start: boundary + length, end: boundary + 2 * length }],
       });
     }, 1000 / 30);
   }
@@ -258,11 +288,7 @@ export async function startReader({ session, state, notice, answer, setHold }) {
       image: res.landmarks?.[0],
       world: res.worldLandmarks?.[0],
     });
-    read(event, {
-      musicT: musicNow(tMs),
-      beatS: beat,
-      playing: joined ? (phone ? phone.playing : true) : true,
-    });
+    read(event, musicState(tMs));
   };
   // Once per new camera frame where the browser can say so (no polling at the screen's refresh rate); otherwise per screen frame.
   if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) {
@@ -336,6 +362,10 @@ export async function startReader({ session, state, notice, answer, setHold }) {
       ],
       ['Height', lv ? `low ${pct(lv.low)} · mid ${pct(lv.mid)} · high ${pct(lv.high)}` : '—'],
       ['Lacking', f.lacking.join(' · ') || 'none'],
+      [
+        'Motion similarity',
+        f.packet.repetition?.matches?.map((m) => `${m.part} ${pct(m.similarity)} · ${m.relation}${m.mirrored ? ' · mirrored' : ''}`).join(' | ') || (f.packet.repetition?.status === 'waiting_for_beat' ? 'waiting for playing music and beat data' : 'collecting four counts'),
+      ],
       ['Tried (8 ct)', (f.packet.explored ?? []).join(' · ') || 'none'],
       [
         'O answer',

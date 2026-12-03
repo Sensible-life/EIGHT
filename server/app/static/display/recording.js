@@ -1,93 +1,105 @@
 import { $ } from './dom.js';
-/** The display owns one webcam take; the server owns MP4 conversion. */
-export function createWebcamRecorder({ video, room, isCamera, send }) {
-  let recorder = null,
-    chunks = [],
-    recordingTake = null,
-    captureState = 'Ready',
-    captureStarted = 0,
-    recordingLimit = null;
-  const updateCapture = (state) => {
-    captureState = state;
+import { acquireCapture, releaseCapture } from './capture-lock.js';
+/**
+ * The display records one webcam take at a time; the server converts it to MP4.
+ * Stopping a take frees the camera at once: its upload runs in the background, tagged with its own take id,
+ * so the next take can start while earlier ones are still transferring.
+ */
+export function createWebcamRecorder({ video, room, isCamera, send, onStart, onStop }) {
+  let active = null, // { take, recorder, chunks, startedAt, limit }
+    captureState = 'Ready';
+  const uploads = new Set();
+  const updateCapture = () => {
     const badge = $('record-indicator');
-    badge.classList.toggle('hidden', state === 'Ready');
-    badge.textContent = state;
+    const recording = active?.recorder.state === 'recording';
+    captureState = recording
+      ? `● REC · ${Math.floor((performance.now() - active.startedAt) / 1000)}s`
+      : uploads.size ? `Saving ${uploads.size} video${uploads.size > 1 ? 's' : ''}…` : 'Ready';
+    if (recording && uploads.size) captureState += ` · saving ${uploads.size}`;
+    badge.classList.toggle('hidden', captureState === 'Ready');
+    badge.textContent = captureState;
   };
-  const indicatorTimer = setInterval(() => {
-    if (recorder?.state === 'recording')
-      updateCapture(`● REC · ${Math.floor((performance.now() - captureStarted) / 1000)}s`);
-  }, 250);
-  const recordEvent = (state, message) => {
-    if (state === 'started') {
-      captureStarted = performance.now();
-      updateCapture('● REC · 0s');
-    } else if (state === 'stopped') updateCapture('Transferring video…');
-    else if (state === 'saved') updateCapture('Recording ready');
-    else if (state === 'error') updateCapture(`Recording error: ${message ?? 'Unknown error'}`);
-    send({ type: 'record_event', state, take: recordingTake, message });
+  const indicatorTimer = setInterval(updateCapture, 250);
+  const recordEvent = (state, take, message, motionWindows) => {
+    send({ type: 'record_event', state, take, message, ...(motionWindows ? { motionWindows } : {}) });
+    if (state === 'error') {
+      captureState = `Recording error: ${message ?? 'Unknown error'}`;
+      $('record-indicator').textContent = captureState;
+    }
   };
+  async function upload(take, blob) {
+    uploads.add(take);
+    updateCapture();
+    try {
+      const response = await fetch(`/projection/recordings/${room}/${take}`, { method: 'POST', body: blob });
+      if (!response.ok) throw new Error(response.status === 410 ? 'Recording was released.' : 'Could not transfer webcam recording.');
+      recordEvent('saved', take);
+    } catch (e) {
+      recordEvent('error', take, e.message);
+    } finally {
+      uploads.delete(take);
+      updateCapture();
+    }
+  }
   const recordCommand = async (p) => {
+    const take = p.take;
     try {
       if (p.action === 'start') {
-        recordingTake = p.take;
-        if (!isCamera() || !video.srcObject || recorder?.state === 'recording')
-          throw new Error('Webcam is not ready.');
-        chunks = [];
-        const mimeType = [
-          'video/webm;codecs=vp9',
-          'video/webm;codecs=vp8',
-          'video/webm',
-          'video/mp4',
-        ].find((t) => MediaRecorder.isTypeSupported(t));
-        recorder = new MediaRecorder(video.srcObject, mimeType ? { mimeType } : undefined);
+        if (!isCamera() || !video.srcObject || active) throw new Error('Webcam is not ready.');
+        if (!acquireCapture('practice')) throw new Error('Stop the inspector recording first.');
+        const mimeType = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4'].find((t) => MediaRecorder.isTypeSupported(t));
+        const recorder = new MediaRecorder(video.srcObject, mimeType ? { mimeType } : undefined);
+        const current = { take, recorder, chunks: [], startedAt: performance.now(), limit: null };
+        active = current;
         recorder.ondataavailable = (e) => {
-          if (e.data.size) chunks.push(e.data);
+          if (e.data.size) current.chunks.push(e.data);
         };
-        recorder.onerror = () => recordEvent('error', 'Webcam recording failed.');
+        recorder.onerror = () => recordEvent('error', take, 'Webcam recording failed.');
         recorder.onstart = () => {
-          recordEvent('started');
-          recordingLimit = setTimeout(() => {
-            if (recorder?.state === 'recording') recorder.stop();
+          onStart?.();
+          current.startedAt = performance.now();
+          recordEvent('started', take);
+          current.limit = setTimeout(() => {
+            if (recorder.state === 'recording') recorder.stop();
           }, 60000);
         };
-        recorder.onstop = async () => {
-          if (recordingLimit) clearTimeout(recordingLimit);
-          try {
-            recordEvent('stopped');
-            const response = await fetch(`/projection/recordings/${room}/${recordingTake}`, {
-              method: 'POST',
-              body: new Blob(chunks, { type: recorder.mimeType }),
-            });
-            if (!response.ok) throw new Error('Could not transfer webcam recording.');
-            recordEvent('saved');
-          } catch (e) {
-            recordEvent('error', e.message);
-          } finally {
-            recorder = null;
-            chunks = [];
-          }
+        recorder.onstop = () => {
+          if (current.limit) clearTimeout(current.limit);
+          // Hand the camera back before uploading: the next take must not wait for this transfer.
+          const blob = new Blob(current.chunks, { type: recorder.mimeType });
+          const windows = onStop?.(current.startedAt / 1000) ?? [];
+          if (active === current) active = null;
+          releaseCapture('practice');
+          recordEvent('stopped', take, undefined, windows);
+          void upload(take, blob);
         };
         recorder.start(1000);
-      } else if (p.action === 'stop' && recorder?.state === 'recording' && p.take === recordingTake)
-        recorder.stop();
+      } else if (p.action === 'stop' && active?.take === take && active.recorder.state === 'recording') active.recorder.stop();
     } catch (e) {
-      recordEvent('error', e.message);
+      if (!active || active.recorder.state === 'inactive') {
+        active = null;
+        releaseCapture('practice');
+      }
+      recordEvent('error', take, e.message);
     }
   };
 
   function interrupt() {
-    if (recorder?.state === 'recording') {
-      recorder.stop();
-      updateCapture('Recording interrupted · connection lost');
+    if (active?.recorder.state === 'recording') {
+      active.recorder.stop(); // the upload still runs; the server keeps the take while the phone is connected
+      captureState = 'Recording interrupted · connection lost';
     }
   }
   addEventListener('pagehide', () => {
     clearInterval(indicatorTimer);
-    if (recordingLimit) clearTimeout(recordingLimit);
+    if (active?.limit) clearTimeout(active.limit);
   });
   return {
     handleCommand: recordCommand,
     interrupt,
+    get isRecording() {
+      return active?.recorder.state === 'recording';
+    },
     get state() {
       return captureState;
     },

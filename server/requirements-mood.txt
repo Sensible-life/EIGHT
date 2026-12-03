@@ -1,0 +1,2 @@
+# Music/text model inference runs locally using the server's existing PyTorch.
+transformers>=4.57.3,<5

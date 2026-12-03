@@ -2,12 +2,16 @@ import { displayMessage } from '../ui/displayMessage';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Job } from '../api';
-import { discardTemporaryVideo, resolveMedia, saveMedia } from '../storage/media';
+import { resolveMedia, saveMedia } from '../storage/media';
 import PlayerScreen from './PlayerScreen';
 import { useLibrary } from '../state/LibraryProvider';
 import { PlaybackSnapshot } from '../state/model';
 import { Empty } from '../components/shared/EmptyState';
 import { Page } from '../components/layout/Page';
+import { clipsWithin, fillFreeSpace, placeRecordedTake, type TimelineClip } from '../editor/timeline';
+import { deleteVideoMedia, storeRemoteStrip } from '../editor/filmstrip';
+import type { Filmstrip } from '../editor/timelineView';
+import type { Motif } from '../state/extras';
 export default function SessionScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { data, checkpoint, updateExtras } = useLibrary();
@@ -77,31 +81,61 @@ export default function SessionScreen() {
     );
   return (
     <PlayerScreen
-      onSaveVideo={async (uri, start, end, mix, videoOffset, videoRate) => {
-        const video = await saveMedia(uri, '.mp4');
-        updateExtras((e) => ({
+      onSaveVideo={async (take) => {
+        if ((data.extras?.motifs.length ?? 0) >= 1000) throw new Error('The project library is full. Remove an unused video before saving another.');
+        // The silent camera video; the music stays its own audio layer and plays alongside it.
+        const video = await saveMedia(take.url, '.mp4');
+        let strip: Filmstrip | undefined;
+        try { if (take.strip) strip = await storeRemoteStrip(take.strip); } catch { strip = undefined; } // thumbnails are optional
+        const motifId = `video-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        let replaced: TimelineClip[] = [];
+        updateExtras((e) => {
+          const old = e.timelines.find(t => t.projectId === project.id) ?? { id:`draft-${project.id}`, projectId:project.id, name:project.job.name.replace(/\.[^.]+$/, ''), updatedAt:Date.now(), clips:[] };
+          const recordedAt = new Map(e.motifs.map(m => [m.id, m.recordedAt]));
+          const incoming = { id:`clip-${motifId}`, motifId, start: take.start, sourceStart: 0, duration: take.end - take.start };
+          replaced = clipsWithin(old.clips, take.start, take.end);
+          return {
           ...e,
           motifs: [
             {
-              id: `video-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+              id: motifId,
               projectId: project.id,
               sessionId: id,
               name: `${project.job.name} · movement video`,
               createdAt: Date.now(),
-              start,
-              end,
+              recordedAt: take.recordedAt,
+              start: take.start,
+              end: take.end,
               eightIndex: null,
-              mix,
+              mix: take.mix,
               video,
-              videoOffset,
-              videoRate,
+              // Video seconds = videoOffset + music seconds since `start` / videoRate (pauses ended the take).
+              videoOffset: take.videoOffset,
+              videoRate: take.videoRate,
+              recordingAnalysis: take.audioTimeline,
+              ...(strip ? { strip } : {}),
             },
             ...e.motifs,
           ].slice(0, 1000),
-        }));
-        try {
-          discardTemporaryVideo(uri);
-        } catch {}
+          // Saves can finish out of order: the most recently recorded take keeps overlapping time.
+          timelines:[{...old,updatedAt:Date.now(),clips:placeRecordedTake(old.clips, incoming, take.recordedAt, m => recordedAt.get(m))},...e.timelines.filter(t=>t.projectId!==project.id)],
+        }; });
+        return { motifId, replaced };
+      }}
+      onRemoveVideo={(motifId, replaced) => {
+        let motif: Motif | undefined;
+        updateExtras((e) => {
+          motif = e.motifs.find(m => m.id === motifId);
+          const exists = new Set(e.motifs.filter(m => m.id !== motifId).map(m => m.id));
+          return {
+            ...e,
+            motifs: e.motifs.filter(m => m.id !== motifId),
+            // What the take replaced comes back where the timeline is still free.
+            timelines: e.timelines.map(t => t.projectId !== project.id ? t : { ...t, updatedAt: Date.now(),
+              clips: fillFreeSpace(t.clips.filter(c => c.motifId !== motifId), Array.isArray(replaced) ? replaced as TimelineClip[] : [], c => exists.has(c.motifId)) }),
+          };
+        });
+        if (motif) void deleteVideoMedia(motif);
       }}
       onSaveMotif={(motif) =>
         updateExtras((e) => ({
@@ -128,7 +162,7 @@ export default function SessionScreen() {
       initialSnapshot={initial}
       onSnapshot={snapshot}
       onFinish={finish}
-      onBack={() => router.replace('/')}
+      onBack={() => router.canGoBack() ? router.back() : router.replace({pathname:'/project',params:{id:project.id}})}
     />
   );
 }

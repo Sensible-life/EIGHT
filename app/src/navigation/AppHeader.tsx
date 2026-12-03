@@ -7,6 +7,7 @@ import { Icon } from '../components/ui/icon';
 import { Text } from '../components/ui/text';
 import HomeAsset from '../components/shared/HomeAsset';
 import { homeHorizontalInset } from '../ui/homeLayout';
+import { WorkspaceAsset } from '../features/workspace/WorkspaceAsset';
 import { navigationStyles as s } from './styles';
 export function AppHeader({
   path,
@@ -24,7 +25,7 @@ export function AppHeader({
   const { data } = useLibrary();
   const { width, height } = useWindowDimensions();
   const [headerMenu, setHeaderMenu] = useState<'more' | 'scope' | null>(null);
-  const mainPage = ['/workspace', '/analysis', '/mission'].includes(path);
+  const mainPage = ['/workspace', '/project', '/analysis', '/mission'].includes(path);
   const homeScale = Math.min(width, 560) / 402;
   const projectName = data.projects
     .find((project) => project.id === id)
@@ -39,6 +40,10 @@ export function AppHeader({
     '/mission': { title: 'Missions', caption: 'MAKE YOUR MOVE' },
     '/new-session': { title: 'Start a session', caption: 'NEW SESSION' },
     '/project': { title: projectName ?? 'Project', caption: 'MY PROJECT' },
+    '/music-library': { title: 'Music library', caption: 'IMPORT & SEPARATION' },
+    '/project-details': { title: 'Project details', caption: projectName ?? 'PROJECT' },
+    '/project-clips': { title: 'Video clips', caption: projectName ?? 'PROJECT' },
+    '/workspace-archive': { title: 'Saved & history', caption: 'WORKSPACE' },
     '/editor': { title: 'Choreography', caption: projectName?.toUpperCase() ?? 'MY PROJECT' },
     '/motion': { title: 'Motion studio', caption: 'BODY · SPACE · RHYTHM' },
     '/settings': { title: 'Settings', caption: 'DEVICES & APP' },
@@ -147,7 +152,7 @@ export function AppHeader({
                 lineHeight: 28 * homeScale,
               }}
             >
-              {path === '/workspace' ? 'Workspace' : 'Mission'}
+              {path === '/workspace' || path === '/project' ? 'Workspace' : 'Mission'}
             </Text>
           )}
           <Pressable
@@ -216,6 +221,18 @@ export function AppHeader({
                     >
                       <Text>Settings</Text>
                     </Pressable>
+                    {(path === '/workspace' || path === '/project') && (
+                      <>
+                        {(path === '/project' ? [
+                          { title: 'Project details', path: '/project-details' as const, params: { id } },
+                          { title: 'Video clips', path: '/project-clips' as const, params: { id } },
+                          { title: 'Project analysis', path: '/analysis' as const, params: { project: id } },
+                        ] : [
+                          { title: 'Saved videos', path: '/workspace-archive' as const, params: { tab: 'saved' } },
+                          { title: 'Mission history', path: '/workspace-archive' as const, params: { tab: 'history' } },
+                        ]).map(item => <Pressable key={item.title} accessibilityRole="button" style={{ minHeight: 44, padding: 12 * homeScale }} onPress={() => { setHeaderMenu(null); router.push({ pathname: item.path, params: item.params }); }}><Text>{item.title}</Text></Pressable>)}
+                      </>
+                    )}
                     {path === '/analysis' && (
                       <Pressable
                         accessibilityRole="button"
@@ -250,7 +267,10 @@ export function AppHeader({
           )}
         </View>
       )}
-      {!!pageHeader && !mainPage && !immersive && (
+      {['/new-session', '/choose-music'].includes(path) && <View style={{ backgroundColor: '#FFF', height: 60 * homeScale, paddingHorizontal: 24 * homeScale, justifyContent: 'center' }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Go back" hitSlop={10} onPress={() => canGoBack ? onBack() : router.replace('/workspace')} style={{ alignSelf: 'flex-start' }}><WorkspaceAsset name="back" scale={homeScale} /></Pressable>
+      </View>}
+      {!!pageHeader && !mainPage && !immersive && path !== '/new-session' && (
         <View style={[s.pageHeader, { paddingHorizontal: homeHorizontalInset(width) }]}>
           {canGoBack && (
             <Pressable

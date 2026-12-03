@@ -1,0 +1,15 @@
+const assert=require('node:assert/strict');
+const esbuild=require('esbuild');
+const vm=require('node:vm');
+const code=esbuild.buildSync({entryPoints:['../server/app/static/display/comparison-explanation.js'],bundle:true,write:false,platform:'node',format:'cjs'}).outputFiles[0].text;
+const ctx={module:{exports:{}},exports:{}};ctx.exports=ctx.module.exports;vm.runInNewContext(code,ctx);
+const {explainMatch,explainUnavailable}=ctx.module.exports;
+const counts=Array.from({length:4},(_,i)=>({count:i+1,score:i===1?.2:.9,pose:.9,framePose:.9,motion:i===1?.2:.9}));
+const e=explainMatch({similarity:.2,mirrored:true,counts});
+assert.match(e.summary,/weakest whole count \(2:/);assert.match(e.summary,/reflected/);
+assert.match(e.counts[1].explanation,/Motion 20% \(low\)/);
+assert.match(e.counts[0].explanation,/Pose 90% \(high\)/);
+const diagnostics={A:{parts:{arm_l:{usable:40}},shoulderAnchorsVisible:60,poseConverted:100},B:{parts:{arm_l:{usable:80}},shoulderAnchorsVisible:90,poseConverted:100}};
+const reasons=explainUnavailable('arm_l',diagnostics,{windows:[{part:'arm_l',start:0,reason:'insufficient_visible_fraction'},{part:'arm_l',start:4,reason:'movement_too_small'}]});
+assert.match(reasons[0],/85%/);assert.match(reasons[1],/below the minimum/);
+console.log('PASS: same/different factors, limiting count, mirrored comparison, and unavailable explanations');

@@ -2,13 +2,13 @@ package com.systemdesign.choreolayer
 
 import android.app.Activity
 import android.graphics.Color
-import android.graphics.Typeface
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.View
 import android.view.Gravity
 import android.view.WindowManager
-import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
@@ -18,15 +18,32 @@ import com.google.android.gms.wearable.Wearable
 /** Connects the screen, RPC endpoint and haptic lifecycle. */
 class MainActivity : Activity(), MessageClient.RpcService {
     private lateinit var status: TextView
+    private var titleView: TextView? = null
     private lateinit var mixerPanel: MixerPanel
     private val mixerCommands = MixerCommandQueue()
+    private val uiHandler = Handler(Looper.getMainLooper())
+    private val connectionTimeout = Runnable {
+        mixerCommands.clear()
+        mixerPanel.clear()
+        status.visibility = View.VISIBLE
+        titleView?.visibility = View.VISIBLE
+        status.text = "Phone disconnected · reopen practice"
+    }
     private val theme by lazy { WatchTheme(this) }
     private val haptics by lazy {
         HapticController(this) { message -> runOnUiThread { status.text = message } }
     }
     private val rpc by lazy {
         WatchRpcHandler(haptics, mixerCommands) { input ->
-            runOnUiThread { mixerPanel.render(input) }
+            runOnUiThread {
+                if (accepting) {
+                    status.visibility = View.GONE
+                    titleView?.visibility = View.GONE
+                    mixerPanel.render(input)
+                    uiHandler.removeCallbacks(connectionTimeout)
+                    uiHandler.postDelayed(connectionTimeout, 5000)
+                }
+            }
         }
     }
     private var accepting = false
@@ -37,57 +54,33 @@ class MainActivity : Activity(), MessageClient.RpcService {
             LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                setPadding(theme.dp(22), theme.dp(30), theme.dp(22), theme.dp(30))
-                setBackgroundColor(Color.rgb(18, 15, 22))
+                val metrics = resources.displayMetrics
+                setPadding((metrics.widthPixels * .07f).toInt(), (metrics.heightPixels * .07f).toInt(), (metrics.widthPixels * .07f).toInt(), (metrics.heightPixels * .07f).toInt())
+                setBackgroundColor(theme.background)
             }
-        layout.addView(
-            TextView(this).apply {
+        val title = TextView(this).apply {
                 text = "EIGHT 8"
-                textSize = 17f
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                textSize = 13f
+                typeface = theme.semibold
                 setTextColor(theme.ink)
                 gravity = Gravity.CENTER
             }
-        )
+        titleView = title
+        layout.addView(title)
         status =
             TextView(this).apply {
                 text = "Open a track on your phone,\nthen connect your watch"
-                textSize = 11f
+                textSize = 10f
                 setTextColor(Color.rgb(198, 184, 205))
                 gravity = Gravity.CENTER
-                setPadding(0, theme.dp(8), 0, theme.dp(8))
+                setPadding(0, theme.dp(2), 0, theme.dp(2))
             }
         layout.addView(status)
-        mixerPanel = MixerPanel(this, mixerCommands)
-        layout.addView(mixerPanel.view)
-        layout.addView(
-            Button(this).apply {
-                text = "Test vibration"
-                theme.styleButton(this)
-                setOnClickListener { haptics.test() }
-            },
-            theme.buttonSpacing(),
-        )
-        layout.addView(
-            Button(this).apply {
-                text = "Disconnect"
-                theme.styleButton(this)
-                setOnClickListener {
-                    accepting = false
-                    haptics.disconnect()
-                }
-            },
-            theme.buttonSpacing(),
-        )
-        layout.addView(
-            TextView(this).apply {
-                text = "Keep this screen open during use"
-                textSize = 10f
-                setTextColor(Color.GRAY)
-                gravity = Gravity.CENTER
-            }
-        )
-        setContentView(ScrollView(this).apply { addView(layout) })
+        mixerPanel = MixerPanel(this, mixerCommands) { haptics.test() }
+        layout.addView(mixerPanel.view, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        setContentView(layout)
+
     }
 
     override fun onResume() {
@@ -102,8 +95,11 @@ class MainActivity : Activity(), MessageClient.RpcService {
 
     override fun onPause() {
         accepting = false
+        uiHandler.removeCallbacks(connectionTimeout)
         mixerCommands.clear()
         mixerPanel.clear()
+        status.visibility = View.VISIBLE
+        titleView?.visibility = View.VISIBLE
         haptics.pause()
         Wearable.getMessageClient(this).removeRpcService(this)
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

@@ -7,7 +7,7 @@ import BodyBalanceCard from '../features/tracking/BodyBalanceCard';
 import TrackingMovesCard from '../features/tracking/TrackingMovesCard';
 import TrackingSpaceCard from '../features/tracking/TrackingSpaceCard';
 import { useLibrary } from '../state/LibraryProvider';
-import { layerShares } from '../state/model';
+import { layerShares, layerSoundShares } from '../state/model';
 import { C, fmtTime, STEM_LABELS } from '../theme';
 import { DEFAULT_CONFIG } from '../tracking/config';
 import { ActionButton } from '../components/shared/ActionButton';
@@ -69,7 +69,8 @@ export default function AnalysisDetailScreen() {
     (session) =>
       session.tracking && session.tracking.trackedMs >= DEFAULT_CONFIG.app.min_tracked_s * 1000,
   );
-  const layers = layerShares(sessions);
+  const detectedLayers = layerSoundShares(sessions);
+  const layers = detectedLayers ?? layerShares(sessions);
   const focused = focusSummary(data.extras?.timelines ?? [], scope);
   const draft = project && data.extras?.timelines.find((t) => t.projectId === project.id);
   const clips = [...(draft?.clips ?? [])].sort((a, b) => a.start - b.start);
@@ -359,6 +360,22 @@ export default function AnalysisDetailScreen() {
       )}
       {category === 'layers' && (
         <>
+          <Card style={{ borderRadius: 16 }}>
+            <Text style={ui.h3}>Movement and layers</Text>
+            <Text style={ui.small}>Exploratory correlations from webcam samples and layer energy. Timing is approximate; correlation does not mean you followed an instrument.</Text>
+            {sessions.find(item => item.musicMovement?.correlations.length)?.musicMovement?.correlations.slice(0, 4).map((item) => (
+              <View key={`${item.part}-${item.stem}`} style={ui.between}>
+                <Text style={ui.body}>{item.part} · {STEM_LABELS[item.stem] ?? item.stem}</Text>
+                <Text style={ui.link}>{item.coefficient.toFixed(2)} · {item.samples} samples</Text>
+              </View>
+            )) ?? <Text style={ui.small}>Not enough aligned movement and layer variation yet.</Text>}
+            {sessions.find(item => item.musicMovement?.activity)?.musicMovement?.activity && (
+              <Text style={ui.small}>Observed movement / low movement: {fmtTime(sessions.find(item => item.musicMovement?.activity)!.musicMovement!.activity.movementSeconds)} / {fmtTime(sessions.find(item => item.musicMovement?.activity)!.musicMovement!.activity.lowMovementSeconds)} · playback only</Text>
+            )}
+            {sessions.find(item => item.musicMovement?.sections.length)?.musicMovement?.sections.map((item) => (
+              <Text key={`${item.start}-${item.end}`} style={ui.small}>{item.label} · {fmtTime(item.start)}–{fmtTime(item.end)} · speed {item.meanSpeed.toFixed(2)} · {item.samples} samples</Text>
+            ))}
+          </Card>
           <SectionTitle title="Layer insights" detail="Choreography focus and listening" />
           <Card style={{ borderRadius: 16 }}>
             <Text style={ui.h3}>Focus layers</Text>
@@ -429,9 +446,9 @@ export default function AnalysisDetailScreen() {
             </Card>
           )}
           <Card style={{ borderRadius: 16 }}>
-            <Text style={ui.h3}>Listening by layer</Text>
+            <Text style={ui.h3}>{detectedLayers !== null ? "Detected sound by layer" : "Enabled time by layer"}</Text>
             <Text style={ui.small}>
-              Share of audible layer time during practice. Layers can play together; this does not
+              Share of detected signal time during practice when analysis is available; otherwise enabled time. Layers can play together; this does not
               indicate choreography focus.
             </Text>
             {layers.length ? (

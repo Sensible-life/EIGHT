@@ -12,6 +12,10 @@ if [ ! -d .venv ]; then
   .venv/bin/pip install --upgrade pip
   .venv/bin/pip install -r requirements.txt
 fi
+if ! .venv/bin/python -c 'from transformers import ClapModel, ClapProcessor' >/dev/null 2>&1; then
+  echo "▶ 음악 분위기 모델 실행 패키지 설치"
+  .venv/bin/pip install -r requirements-mood.txt
+fi
 export PYTORCH_ENABLE_MPS_FALLBACK=1  # MPS에서 미지원 op(FFT 등)는 CPU로 자동 fallback
 command -v ffmpeg >/dev/null || { echo "ffmpeg 필요: brew install ffmpeg"; exit 1; }
 IP=$(ipconfig getifaddr en0 2>/dev/null || hostname -I 2>/dev/null | awk '{print $1}')

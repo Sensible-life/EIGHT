@@ -57,6 +57,13 @@ internal class MixerCommandQueue {
     }
 
     @Synchronized
+    fun enqueueTransport(expectedSession: String, action: String) {
+        if (session != expectedSession || action !in listOf("play", "pause", "back", "forward", "loopA", "loopB", "clearLoop")) return
+        if (pending.any { it["transportAction"] == action }) return
+        if (pending.size < 100) pending.add(mapOf("session" to session, "transportAction" to action))
+    }
+
+    @Synchronized
     fun clear() {
         pending.clear()
         session = ""

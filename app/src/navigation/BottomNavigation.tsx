@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { Pressable, View, useWindowDimensions } from 'react-native';
 import { Text } from '../components/ui/text';
 import HomeAsset from '../components/shared/HomeAsset';
@@ -12,7 +13,7 @@ export function BottomNavigation({
   const { width } = useWindowDimensions();
   const scale = Math.min(width, 560) / 402;
   const selected =
-    path === '/analysis-detail'
+    ['/project', '/project-details', '/project-clips', '/workspace-archive', '/editor'].includes(path) ? '/workspace' : path === '/analysis-detail'
       ? '/analysis'
       : path === '/' || path === '/workspace' || path === '/analysis' || path === '/mission'
         ? path
@@ -40,7 +41,8 @@ export function BottomNavigation({
           accessibilityLabel={tab.label}
           accessibilityState={{ selected: selected === tab.path }}
           onPress={() => {
-            if (path !== tab.path) onSelectTab(tab.path);
+            if (tab.path === '/new-session') router.push('/new-session');
+            else if (path !== tab.path) onSelectTab(tab.path);
           }}
           style={{
             flex: 1,

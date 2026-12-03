@@ -1,6 +1,8 @@
 import unittest
 from fastapi.testclient import TestClient
 from app.main import app
+from app.display.state import rooms
+from starlette.websockets import WebSocketDisconnect
 
 class ProjectionTest(unittest.TestCase):
     def test_webcam_record_commands_and_responses(self):
@@ -21,8 +23,42 @@ class ProjectionTest(unittest.TestCase):
                     camera.send_json({'type': 'record_event', 'state': 'stopped', 'take': take})
                     self.assertEqual(phone.receive_json()['state'], 'stopped')
                     camera.send_json({'type': 'record_event', 'state': 'saved', 'take': take})
-                    self.assertEqual(phone.receive_json()['url'], f'/projection/recordings/{room}/{take}')
+                    # nothing was uploaded: the phone hears an error instead of a URL it could not download
+                    self.assertEqual(phone.receive_json()['state'], 'error')
                     self.assertEqual(client.get(f'/projection/recordings/{room}/bad').status_code, 404)
+
+    def test_a_new_phone_connection_replaces_a_stale_one_in_the_same_room(self):
+        # The phone keeps its room, so the display address never changes; a reopened app must get back in.
+        room = 'aaaabbbbccccdddd'
+        with TestClient(app) as client:
+            with client.websocket_connect(f'/projection/ws/{room}/camera') as camera:
+                with client.websocket_connect(f'/projection/ws/{room}/publish') as stale:
+                    with client.websocket_connect(f'/projection/ws/{room}/publish') as phone:
+                        with self.assertRaises(WebSocketDisconnect):
+                            stale.receive_json()
+                        phone.send_json({'type': 'record_command', 'action': 'start'})
+                        take = camera.receive_json()['take']
+                        camera.send_json({'type': 'record_event', 'state': 'started', 'take': take})
+                        self.assertEqual(phone.receive_json()['state'], 'started')
+            self.assertNotIn(room, rooms)
+
+    def test_time_since_last_take_uses_the_phone_clock(self):
+        # The phone's clock may be ahead of or behind this computer's; take times and "now" must use the same one.
+        room = 'ccccddddeeeeffff'
+        ended = 5_000_000_000_000.0  # far from this computer's clock on purpose
+        attempts = [{'startedAt': ended - 10000 - i, 'endedAt': ended - i, 'start': 10, 'end': 20, 'outcome': 'saved'} for i in (2000, 1000, 0)]
+        with TestClient(app) as client:
+            with client.websocket_connect(f'/projection/ws/{room}/view') as viewer:
+                with client.websocket_connect(f'/projection/ws/{room}/publish') as phone:
+                    for clock, expected in ((ended + 12000, False), (ended + 31000, True)):
+                        phone.send_json({'active': False, 'cells': [0.0] * 64, 'context': {'interventionAttempts': attempts, 'clock': clock, 'timelineUsage': None}})
+                        packet = viewer.receive_json()
+                        while 'interventionEligibility' not in packet:
+                            packet = viewer.receive_json()
+                        eligibility = packet['interventionEligibility']
+                        self.assertEqual(eligibility['sameSection']['count'], 3)
+                        self.assertEqual('time_since_last_take' in eligibility['reasons'], expected, eligibility)
+                        self.assertAlmostEqual(eligibility['sinceLastTakeSeconds'], (clock - ended) / 1000, places=1)
 
     def test_relay_validated_aggregate_and_inactive_state(self):
         room = '1234567890abcdef'

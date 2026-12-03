@@ -57,8 +57,28 @@ assert.equal(decodeLibrary(JSON.stringify({ ...stored, extras: { ...stored.extra
 assert.throws(() => decodeLibrary(JSON.stringify({ ...stored, extras: { ...stored.extras, motifs: [{ ...videoMotif, video: 123 }] } }), empty));
 assert.throws(() => decodeLibrary(JSON.stringify({ ...stored, extras: { ...stored.extras, motifs: [{ ...videoMotif, videoOffset: -1 }] } }), empty));
 console.log('PASS: recorded-video metadata round-trip and validation');
+{
+ const analysis = { startedAt:100, endedAt:500, events:[{at:100, position:2, playing:true, master:1, mix:{bass:{volume:.5,muted:false,solo:false}}}], samples:[{at:200, position:2.2, recording:true, speed:.2, extent:.1, parts:{arm_l:.3}, alignment:'approximate'}], layerSeconds:{bass:.4}, sound:{activeSeconds:{bass:.2},observedSeconds:{bass:.4}}, motionWindows:[{part:'arm_l',start:1,end:3,musicStart:2,musicEnd:4,amplitude:.3,initial:[0,0,1,1],points:Array.from({length:24},()=>[0,.1,.2,.3])}] };
+ const input={...stored, sessions:[{...stored.sessions[0],recordedUsage:{version:1,parts:{arm_l:{sum:.3,count:1}}}}],extras:{...stored.extras,motifs:[{...videoMotif,recordingAnalysis:analysis}]}};
+ const result=decodeLibrary(JSON.stringify(input),empty);
+ assert.equal(result.extras.motifs[0].recordingAnalysis.samples[0].parts.arm_l,.3);
+ assert.equal(result.extras.motifs[0].recordingAnalysis.motionWindows[0].points.length,24);
+ assert.equal(result.sessions[0].recordedUsage.parts.arm_l.count,1);
+ assert.throws(()=>decodeLibrary(JSON.stringify({...input,extras:{...input.extras,motifs:[{...videoMotif,recordingAnalysis:{...analysis,endedAt:0}}]}}),empty));
+}
 
 const { placeClip, resizeClip, clipAt } = require('./load-ts.cjs')('src/editor/timeline.ts');
+{
+ const {replaceTimelineRange} = require('./load-ts.cjs')('src/editor/timeline.ts');
+ const source = {id:'old',motifId:'m1',start:0,sourceStart:2,duration:10};
+ const newer = {id:'new',motifId:'m2',start:3,sourceStart:0,duration:4};
+ const out = replaceTimelineRange([source],newer);
+ assert.deepEqual(JSON.parse(JSON.stringify(out.map(c=>[c.start,c.duration,c.sourceStart]))),[[0,3,2],[3,4,0],[7,3,9]]);
+ assert.equal(out[2].motifId,'m1');
+ assert.equal(source.duration,10,'source timeline stays unchanged');
+ const split = replaceTimelineRange([{...source,start:0,duration:4},{...source,id:'second',start:4,duration:6,sourceStart:0}],{...newer,start:2,duration:5});
+ assert.deepEqual(JSON.parse(JSON.stringify(split.map(c=>[c.start,c.duration,c.sourceStart]))),[[0,2,2],[2,5,0],[7,3,3]]);
+}
 const firstClip = { id: 'v1', motifId: 'm1', start: 1, sourceStart: 0, duration: 2 };
 const secondClip = { id: 'v2', motifId: 'm1', start: 4, sourceStart: 0, duration: 2 };
 assert.equal(placeClip([firstClip], secondClip, 2, 10).start, 3, 'dragging near another clip snaps to a free position');
@@ -88,3 +108,11 @@ const taggedStored = { ...withTimeline, extras: { ...withTimeline.extras, timeli
 assert.equal(decodeLibrary(JSON.stringify(taggedStored), empty).extras.timelines[0].clips[0].focusLayers[0], 'drums');
 assert.throws(() => decodeLibrary(JSON.stringify({ ...taggedStored, extras: { ...taggedStored.extras, timelines: [{ ...focusTimeline, clips: [{ ...firstClip, focusLayers: ['bass', 'bass'] }] }] } }), empty));
 console.log('PASS: project and period filtering, explicit focus-layer counts and persistence');
+{
+ const session = {...stored.sessions[0], mixHistory:[{at:100,position:2,playing:true,master:1,mix:{bass:{volume:.5,muted:false,solo:true}}}], layerSound:{activeSeconds:{bass:2},observedSeconds:{bass:4}}, practiceEvents:[{at:101,position:2,type:'seek'}], movementSamples:[{at:102,position:2,recording:false,speed:.2,extent:.4,parts:{arm_l:.3},alignment:'approximate'}]};
+ const result=decodeLibrary(JSON.stringify({...stored,sessions:[session]}),empty).sessions[0];
+ assert.equal(result.mixHistory[0].mix.bass.solo,true);
+ assert.equal(result.layerSound.activeSeconds.bass,2);
+ assert.equal(result.practiceEvents[0].type,'seek');
+ assert.equal(result.movementSamples[0].parts.arm_l,.3);
+}

@@ -27,6 +27,15 @@ export function validateLibrary(raw: string, fallback: Library): Library {
   requireValid(ids.size === x.projects.length);
   requireValid(list(x.sessions, s => object(s) && text(s.id) && ids.has(s.projectId) && num(s.startedAt) && (s.endedAt === undefined || num(s.endedAt))
     && num(s.position) && num(s.duration) && num(s.listened) && num(s.master, 1.5) && record(s.layerSeconds, num) && (s.playbackRate === undefined || (num(s.playbackRate, 1.5) && s.playbackRate >= 0.5))
+    && (s.musicMovement === undefined || (object(s.musicMovement) && s.musicMovement.version === 1 && s.musicMovement.alignment === 'approximate' && num(s.musicMovement.samples) && (s.musicMovement.activity === undefined || (object(s.musicMovement.activity) && num(s.musicMovement.activity.movementSeconds) && num(s.musicMovement.activity.lowMovementSeconds) && num(s.musicMovement.activity.observedSeconds))) && text(s.musicMovement.note) && list(s.musicMovement.correlations, (r: any) => object(r) && text(r.part) && text(r.stem) && num(r.samples, 5000) && typeof r.coefficient === 'number' && Number.isFinite(r.coefficient) && Math.abs(r.coefficient) <= 1, 200) && list(s.musicMovement.sections, (r: any) => object(r) && text(r.label) && num(r.start, 86400) && num(r.end, 86400) && num(r.samples, 5000) && num(r.meanSpeed, 100) && record(r.partMean, (v: any) => num(v, 100)), 1000)))
+    && (s.movementSamples === undefined || list(s.movementSamples, (m: any) => object(m) && num(m.at) && num(m.position, 86400) && typeof m.recording === 'boolean' && num(m.speed, 100) && (m.extent === null || num(m.extent, 100)) && record(m.parts, (v: any) => num(v, 100)) && m.alignment === 'approximate', 5000))
+    && (s.movementSamplesTruncated === undefined || typeof s.movementSamplesTruncated === 'boolean')
+    && (s.recordedUsage === undefined || (object(s.recordedUsage) && s.recordedUsage.version === 1 && object(s.recordedUsage.parts) && Object.keys(s.recordedUsage.parts).every(k => ['arm_l','arm_r','leg_l','leg_r'].includes(k) && object(s.recordedUsage.parts[k]) && num(s.recordedUsage.parts[k].sum, 1e9) && num(s.recordedUsage.parts[k].count, 1e7) && Number.isInteger(s.recordedUsage.parts[k].count))))
+    && (s.practiceEvents === undefined || list(s.practiceEvents, (e: any) => object(e) && num(e.at) && num(e.position, 86400) && ['seek','loop','loop_wrap','recording','discard','saved','suggestion_response','suggestion_shown'].includes(e.type) && (e.value === undefined || text(e.value)) && (e.start === undefined || num(e.start, 86400)) && (e.end === undefined || num(e.end, 86400)) && (e.proposalId === undefined || text(e.proposalId)) && (e.take === undefined || text(e.take)), 5000))
+    && (s.practiceEventsTruncated === undefined || typeof s.practiceEventsTruncated === 'boolean')
+    && (s.mixHistory === undefined || list(s.mixHistory, (e: any) => object(e) && num(e.at) && num(e.position, 86400) && typeof e.playing === 'boolean' && num(e.master, 1.5) && record(e.mix, (m: any) => object(m) && num(m.volume, 1.5) && typeof m.muted === 'boolean' && typeof m.solo === 'boolean'), 5000))
+    && (s.mixHistoryTruncated === undefined || typeof s.mixHistoryTruncated === 'boolean')
+    && (s.layerSound === undefined || (object(s.layerSound) && record(s.layerSound.activeSeconds, num) && record(s.layerSound.observedSeconds, num)))
     && record(s.mix, m => object(m) && num(m.volume, 1.5) && typeof m.muted === 'boolean' && typeof m.solo === 'boolean')
     && (s.loop === null || (object(s.loop) && num(s.loop.start) && num(s.loop.end) && s.loop.end > s.loop.start && s.loop.end <= s.duration))
     && (s.composition === undefined || (object(s.composition) && list(s.composition.ranges, r => object(r) && num(r.start) && num(r.end) && r.end > r.start && r.end <= s.duration, 100) && s.composition.ranges.length > 0 && num(s.composition.index) && Number.isInteger(s.composition.index) && s.composition.index < s.composition.ranges.length))
@@ -39,10 +48,25 @@ export function validateLibrary(raw: string, fallback: Library): Library {
   requireValid(list(e.posts, p => object(p) && text(p.id) && text(p.author) && text(p.text) && typeof p.sample === 'boolean' && num(p.likes) && typeof p.liked === 'boolean' && list(p.comments, text) && (p.hidden === undefined || typeof p.hidden === 'boolean')));
   requireValid(list(e.motions, m => object(m) && text(m.id) && ids.has(m.projectId) && text(m.name) && num(m.createdAt) && object(m.result) && (m.video === undefined || text(m.video)), 1000));
   const shares = (v: unknown, keys: readonly string[]) => object(v) && Object.keys(v).length === keys.length && keys.every(k => num(v[k], 1));
+  const recordingAnalysis = (a: any) => object(a) && num(a.startedAt) && num(a.endedAt) && a.endedAt >= a.startedAt
+    && (a.motionWindows === undefined || list(a.motionWindows, (w: any) => {
+      const point = (p: any) => Array.isArray(p) && p.length === 4 && p.every((n: any) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1e9);
+      return object(w) && ['arm_l','arm_r','leg_l','leg_r'].includes(w.part)
+        && num(w.start,1e9) && num(w.end,1e9) && w.end > w.start && num(w.musicStart,86400) && num(w.musicEnd,86400) && w.musicEnd > w.musicStart
+        && num(w.amplitude,1e9) && w.amplitude > 0 && point(w.initial) && Array.isArray(w.points) && w.points.length === 24 && w.points.every(point)
+        && ['sampleMusic','sampleCamera','videoTimes'].every(k => w[k] === undefined || (Array.isArray(w[k]) && w[k].length === 24 && w[k].every((t:unknown,i:number) => num(t,1e9) && (!i || t >= w[k][i-1]))));
+    }, 160))
+    && list(a.samples, (m: any) => object(m) && num(m.at) && num(m.position, 86400) && m.recording === true && num(m.speed,100) && (m.extent === null || num(m.extent,100)) && record(m.parts, (v:any)=>num(v,100)) && m.alignment === 'approximate', 1000)
+    && list(a.events, (e: any) => object(e) && num(e.at) && num(e.position,86400) && typeof e.playing === 'boolean' && num(e.master,1.5) && record(e.mix, (v:any)=>object(v) && num(v.volume,1.5) && typeof v.muted === 'boolean' && typeof v.solo === 'boolean'), 256)
+    && record(a.layerSeconds, (v:any)=>num(v,1e7)) && object(a.sound) && record(a.sound.activeSeconds,(v:any)=>num(v,1e7)) && record(a.sound.observedSeconds,(v:any)=>num(v,1e7));
+  const whole = (v: unknown, low: number, high: number) => typeof v === 'number' && Number.isInteger(v) && v >= low && v <= high;
+  const filmstrip = (f: any) => object(f) && text(f.uri) && whole(f.columns, 1, 50) && whole(f.count, 1, 1000) && num(f.interval, 600) && f.interval > 0 && whole(f.tileWidth, 1, 1024) && whole(f.tileHeight, 1, 1024);
   requireValid(list(e.motifs, m => object(m) && text(m.id) && ids.has(m.projectId) && text(m.name) && m.name.length > 0 && num(m.createdAt) && num(m.start) && num(m.end) && m.end > m.start
     && (m.sessionId === undefined || text(m.sessionId)) && (m.eightIndex === null || (num(m.eightIndex) && Number.isInteger(m.eightIndex)))
     && (m.body === undefined || shares(m.body, SEGMENT_NAMES)) && (m.level === undefined || shares(m.level, LEVELS))
     && (m.video === undefined || text(m.video)) && (m.videoOffset === undefined || num(m.videoOffset, 60)) && (m.videoRate === undefined || (num(m.videoRate, 1.5) && m.videoRate >= 0.5))
+    && (m.recordingAnalysis === undefined || recordingAnalysis(m.recordingAnalysis))
+    && (m.recordedAt === undefined || num(m.recordedAt)) && (m.strip === undefined || filmstrip(m.strip))
     && (m.mix === undefined || record(m.mix, layer => object(layer) && num(layer.volume, 1.5) && typeof layer.muted === 'boolean' && typeof layer.solo === 'boolean')), 1000));
   requireValid(new Set(e.motifs.map((m: any) => m.id)).size === e.motifs.length);
   const motifMap = new Map<string, any>(e.motifs.map((m: any) => [m.id, m]));
@@ -54,9 +78,9 @@ export function validateLibrary(raw: string, fallback: Library): Library {
         const motif = motifMap.get(clip?.motifId);
         return object(clip) && text(clip.id) && !!motif && motif.projectId === item.projectId
           && num(clip.start, 86400) && num(clip.sourceStart, 86400) && num(clip.duration, 86400)
-          && clip.duration >= 0.1 && clip.sourceStart + clip.duration <= motif.end - motif.start + 0.11
+          && clip.duration > 0 && clip.sourceStart + clip.duration <= motif.end - motif.start + 0.11
           && (clip.focusLayers === undefined || (list(clip.focusLayers, (layer: any) => text(layer) && layer.length > 0 && layer.length <= 100, 20) && new Set(clip.focusLayers).size === clip.focusLayers.length));
-      }, 100) || (isFinished && item.clips.length === 0)) return false;
+      }, 1000) || (isFinished && item.clips.length === 0)) return false;
     const clips = [...item.clips].sort((a: any, b: any) => a.start - b.start);
     return new Set(clips.map((clip: any) => clip.id)).size === clips.length
       && clips.every((clip: any, i: number) => i === 0 || clip.start >= clipEnd(clips[i - 1]) - 0.02);

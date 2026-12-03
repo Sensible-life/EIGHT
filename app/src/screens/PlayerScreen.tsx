@@ -1,20 +1,28 @@
+import { CompactLayerMixer } from '../features/session/CompactLayerMixer';
+import { useWorkspaceScale } from '../features/workspace/design';
+import { fourCountWindows } from '../tracking/fourCount';
 import { DisplaySuggestion } from '../features/session/DisplaySuggestion';
 import { SessionIdeas } from '../features/session/SessionIdeas';
 import { LayerMixer } from '../features/session/LayerMixer';
-import { useSessionRecording, type SaveRecording } from '../features/session/useSessionRecording';
+import { useSessionRecording, type RemoveRecording, type SaveRecording } from '../features/session/useSessionRecording';
+import { TakeList } from '../features/session/TakeList';
 import { SessionTransport } from '../features/session/SessionTransport';
 import { playerStyles as s } from '../features/session/playerStyles';
 import { Text } from '../components/ui/text';
 import { createCreativePrompt, type CreativePrompt } from '../agent/prompts';
 import { Icon } from '../components/ui/icon';
 import { displayMessage } from '../ui/displayMessage';
-import VideoPreview from '../components/shared/VideoPreview';
 import { useKeepAwake } from 'expo-keep-awake';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Pressable, ScrollView, View } from 'react-native';
 import { Analysis, api, Job, lastIndexAtOrBefore } from '../api';
 import { crossedLoop } from '../audio/composition';
 import { initialMix, layerGain, Mix } from '../audio/mix';
+import { musicMovement } from '../analysis/musicMovement';
+import { playbackDebug } from '../analysis/debugPlayback';
+import type { PracticeEvent, MovementSample } from '../analysis/practiceEvents';
+import { accumulateSound, cloneLayerSound, mixEvent, type MixEvent } from '../audio/mixHistory';
+import { addRecordedSamples } from '../analysis/recordedUsage';
 import { LoopRange, StemPlayer } from '../audio/StemPlayer';
 import Timeline from '../features/music/Timeline';
 import WatchHapticsCard from '../features/watch/WatchHapticsCard';
@@ -26,15 +34,11 @@ import type { Motif } from '../state/extras';
 import { PlaybackSnapshot } from '../state/model';
 import WebcamControls from '../features/tracking/WebcamControls';
 import SessionMixerControls from '../features/session/SessionMixerControls';
-import type { DisplayProposal } from '../features/tracking/ProjectionCard';
+import type { DisplayProposal, ProjectionLink } from '../features/tracking/ProjectionCard';
 import { DEFAULT_CONFIG } from '../tracking/config';
 import { LiveTrackingStore } from '../tracking/store';
 import { planFor } from '../tracking/windows';
 
-const TABS = [
-  ['mixer', 'Mixer'],
-  ['camera', 'Webcam'],
-] as const;
 const perfNowMs = () => performance.now();
 
 type Props = {
@@ -48,6 +52,7 @@ type Props = {
   onSnapshot?: (value: PlaybackSnapshot) => void;
   onFinish?: (value: PlaybackSnapshot) => void;
   onSaveVideo?: SaveRecording;
+  onRemoveVideo?: RemoveRecording;
   onSaveMotif?: (
     value: Pick<Motif, 'start' | 'end' | 'eightIndex' | 'body' | 'level' | 'mix'>,
   ) => void;
@@ -64,6 +69,7 @@ export default function PlayerScreen({
   onFinish,
   onSaveMotif,
   onSaveVideo,
+  onRemoveVideo,
 }: Props) {
   const { ensureWatch } = useDevice();
   useEffect(() => {
@@ -73,6 +79,21 @@ export default function PlayerScreen({
   const [initial] = useState(initialSnapshot);
   const listened = useRef(initial?.listened ?? 0);
   const layerSeconds = useRef<Record<string, number>>({ ...initial?.layerSeconds });
+  const movementSamples = useRef<MovementSample[]>([...(initial?.movementSamples ?? [])]);
+  const movementSamplesTruncated = useRef(initial?.movementSamplesTruncated ?? false);
+  const practiceEvents = useRef<PracticeEvent[]>([...(initial?.practiceEvents ?? [])]);
+  const practiceEventsTruncated = useRef(initial?.practiceEventsTruncated ?? false);
+  const mixHistory = useRef<MixEvent[]>([...(initial?.mixHistory ?? [])]);
+  const mixHistoryTruncated = useRef(initial?.mixHistoryTruncated ?? false);
+  const layerSound = useRef(initial?.layerSound ? { activeSeconds: { ...initial.layerSound.activeSeconds }, observedSeconds: { ...initial.layerSound.observedSeconds } } : { activeSeconds: {}, observedSeconds: {} });
+  const hasSoundObservations = useRef(!!initial?.layerSound);
+  const recordedUsage = useRef(initial?.recordedUsage);
+  // Take measurements are provisional until that take's video is saved. Several takes can be saving at once;
+  // only the one recording now (`activeTake`) collects samples.
+  const takeData = useRef(new Map<string, TakeData>());
+  const activeTake = useRef<string | null>(null);
+  const currentTake = () => (activeTake.current ? takeData.current.get(activeTake.current) : undefined);
+  const projection = useRef<ProjectionLink | null>(null);
   const latest = useRef<PlaybackSnapshot>({
     position: initial?.position ?? 0,
     duration: initial?.duration ?? 0,
@@ -81,10 +102,25 @@ export default function PlayerScreen({
     loop: initial?.loop ?? null,
     listened: initial?.listened ?? 0,
     layerSeconds: { ...initial?.layerSeconds },
+    movementSamples: [...(initial?.movementSamples ?? [])],
+    movementSamplesTruncated: initial?.movementSamplesTruncated ?? false,
+    practiceEvents: [...(initial?.practiceEvents ?? [])],
+    practiceEventsTruncated: initial?.practiceEventsTruncated ?? false,
+    mixHistory: [...(initial?.mixHistory ?? [])],
+    mixHistoryTruncated: initial?.mixHistoryTruncated ?? false,
+    ...(initial?.layerSound && { layerSound: initial.layerSound }),
+    ...(initial?.recordedUsage && { recordedUsage: initial.recordedUsage }),
   });
   const player = useRef<StemPlayer | null>(null);
+  const logPractice = useCallback((type: PracticeEvent['type'], extra: Partial<PracticeEvent> = {}) => {
+    const event: PracticeEvent = { at: Date.now(), position: player.current?.position ?? 0, type, ...extra };
+    practiceEvents.current = [...practiceEvents.current, event];
+    if (practiceEvents.current.length > 5000) { practiceEvents.current = practiceEvents.current.slice(-5000); practiceEventsTruncated.current = true; }
+    latest.current = { ...latest.current, practiceEvents: practiceEvents.current, practiceEventsTruncated: practiceEventsTruncated.current };
+  }, []);
   const [loadedPlayer, setLoadedPlayer] = useState<StemPlayer | null>(null);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
+  const fourCounts = useMemo(() => fourCountWindows(analysis?.beats ?? []), [analysis]);
   const [loading, setLoading] = useState('Loading layers');
   const [error, setError] = useState<string | null>(null);
   const [pos, setPos] = useState(0),
@@ -103,6 +139,8 @@ export default function PlayerScreen({
   const [transportBusy, setTransportBusy] = useState(false);
   const transportLock = useRef(false);
   const [saveRevision, setSaveRevision] = useState(0);
+  const scale = useWorkspaceScale();
+  const [advanced,setAdvanced] = useState(false);
   const [tab, setTab] = useState<'mixer' | 'camera'>('mixer');
   // One tracking session per practice session; it outlives tab switches.
   const [tracking] = useState(() => {
@@ -115,15 +153,15 @@ export default function PlayerScreen({
     recordingVideo,
     videoNotice,
     recordCommand,
-    draft,
-    savingVideo,
     recordElapsed,
+    takes,
+    busy: takesBusy,
     requestRecord,
     updateRecordingPosition,
     markPlaybackStarted,
     handleVideoEvent,
-    discardDraft,
-    saveDraft,
+    retry: retryTake,
+    remove: removeTake,
   } = useSessionRecording({
     player,
     tracking,
@@ -132,7 +170,30 @@ export default function PlayerScreen({
     playbackRate,
     loopRange,
     onSaveVideo,
-    onSaved: () => setSaveRevision((value) => value + 1),
+    onRemoveVideo: (motifId, replaced) => { onRemoveVideo?.(motifId, replaced); setSaveRevision((value) => value + 1); },
+    release: (id) => projection.current?.release(id),
+    onDiscarded: (id) => { takeData.current.delete(id); if (activeTake.current === id) activeTake.current = null; },
+    audioTimeline: (id) => {
+      const t = takeData.current.get(id);
+      return t ? { startedAt: t.startedAt, endedAt: t.endedAt, events: t.mix, samples: t.samples, layerSeconds: t.layerSeconds, sound: t.sound } : null;
+    },
+    onSaved: (id) => {
+      const saved = takeData.current.get(id);
+      if (saved) {
+        movementSamplesTruncated.current ||= movementSamples.current.length + saved.samples.length > 5000;
+        mixHistoryTruncated.current ||= mixHistory.current.length + saved.mix.length > 5000;
+        movementSamples.current = [...movementSamples.current, ...saved.samples].slice(-5000);
+        mixHistory.current = [...mixHistory.current, ...saved.mix].slice(-5000);
+        recordedUsage.current = addRecordedSamples(recordedUsage.current, saved.samples);
+        for (const [name, seconds] of Object.entries(saved.layerSeconds)) layerSeconds.current[name] = (layerSeconds.current[name] ?? 0) + seconds;
+        for (const field of ['activeSeconds', 'observedSeconds'] as const) for (const [name, seconds] of Object.entries(saved.sound[field])) layerSound.current[field][name] = (layerSound.current[field][name] ?? 0) + seconds;
+        hasSoundObservations.current ||= Object.keys(saved.sound.observedSeconds).length > 0;
+        latest.current = { ...latest.current, movementSamples: movementSamples.current, movementSamplesTruncated: movementSamplesTruncated.current, mixHistory: mixHistory.current, mixHistoryTruncated: mixHistoryTruncated.current, recordedUsage: recordedUsage.current, layerSeconds: {...layerSeconds.current}, ...(hasSoundObservations.current ? {layerSound:cloneLayerSound(layerSound.current)} : {}) };
+        takeData.current.delete(id);
+      }
+      logPractice('saved', { take: id }); setSaveRevision((value) => value + 1);
+      if (latest.current.duration > 0) onSnapshot?.(withTracking(tracking, { ...latest.current, ...(analysis && movementSamples.current.length ? { musicMovement: musicMovement(movementSamples.current, mixHistory.current, analysis) } : {}) }));
+    },
   });
   const [composition, setComposition] = useState(initial?.composition);
   const lastPosition = useRef<number | null>(null),
@@ -146,6 +207,7 @@ export default function PlayerScreen({
       try {
         p = new StemPlayer();
         player.current = p;
+        p.onError = (error) => { if (alive) { setError(displayMessage(error)); setPlaying(false); } };
         p.onEnded = () => {
           if (alive) {
             setPlaying(false);
@@ -209,7 +271,7 @@ export default function PlayerScreen({
       loadedPlayer
         ? () => ({
             position: loadedPlayer.position,
-            playing: loadedPlayer.playing,
+            playing: loadedPlayer.transport.playing,
             rate: loadedPlayer.playbackRate,
           })
         : null,
@@ -232,6 +294,7 @@ export default function PlayerScreen({
       if (!p) return;
       const time = p.position;
       updateRecordingPosition(time);
+      if (lastPosition.current !== null && loopRange && lastPosition.current > loopRange.end - .5 && time < loopRange.start + .5 && time < lastPosition.current) logPractice('loop_wrap', loopRange);
       if (
         composition &&
         !switchingRange.current &&
@@ -256,7 +319,7 @@ export default function PlayerScreen({
       setLevels(Object.fromEntries(p.stems.map((stem) => [stem, p.levelAt(stem, time)])));
     }, 250);
     return () => clearInterval(interval);
-  }, [playing, scrubbing, composition, loopRange, updateRecordingPosition]);
+  }, [playing, scrubbing, composition, loopRange, updateRecordingPosition, logPractice]);
   const appliedGains = useRef<{ player: StemPlayer | null; values: Record<string, number> }>({
     player: null,
     values: {},
@@ -286,9 +349,26 @@ export default function PlayerScreen({
       playbackRate,
       listened: listened.current,
       layerSeconds: layerSeconds.current,
+      movementSamples: movementSamples.current,
+      movementSamplesTruncated: movementSamplesTruncated.current,
+      practiceEvents: practiceEvents.current,
+      practiceEventsTruncated: practiceEventsTruncated.current,
+      mixHistory: mixHistory.current,
+      mixHistoryTruncated: mixHistoryTruncated.current,
+      ...(recordedUsage.current && { recordedUsage: recordedUsage.current }),
+      ...(hasSoundObservations.current && { layerSound: cloneLayerSound(layerSound.current) }),
       ...(composition && { composition }),
     };
   }, [pos, duration, mix, master, loopRange, composition, playbackRate]);
+  // One event for each committed mixer state, including watch updates. Paths are never stored.
+  const lastMixKey = useRef('');
+  useEffect(() => {
+    if (!loadedPlayer || !Object.keys(mix).length) return;
+    const key = JSON.stringify([master, mix, playing]);
+    if (key === lastMixKey.current) return;
+    lastMixKey.current = key;
+    currentTake()?.mix.push(mixEvent(Date.now(), loadedPlayer.position, loadedPlayer.transport.playing, master, mix));
+  }, [loadedPlayer, mix, master, playing]);
   useEffect(() => {
     if (!playing) return;
     let last = Date.now();
@@ -296,41 +376,44 @@ export default function PlayerScreen({
       const now = Date.now(),
         seconds = Math.min(1.5, (now - last) / 1000);
       last = now;
-      if (!player.current?.playing || AppState.currentState === 'background') return;
+      if (!player.current?.transport.playing || AppState.currentState === 'background') return;
       listened.current += seconds;
       const snap = latest.current;
-      if (snap.master > 0)
+      const recordingTake = currentTake();
+      if (recordingTake) accumulateSound(recordingTake.sound, seconds, player.current.position, snap.mix, snap.master, analysis?.envelope);
+      if (recordingTake && snap.master > 0)
         for (const stem of Object.keys(snap.mix))
           if (layerGain(snap.mix, stem) > 0)
-            layerSeconds.current[stem] = (layerSeconds.current[stem] ?? 0) + seconds;
+            recordingTake.layerSeconds[stem] = (recordingTake.layerSeconds[stem] ?? 0) + seconds;
       latest.current = {
         ...snap,
         listened: listened.current,
         layerSeconds: { ...layerSeconds.current },
+        ...(hasSoundObservations.current && { layerSound: cloneLayerSound(layerSound.current) }),
       };
     }, 500);
     return () => clearInterval(timer);
-  }, [playing]);
+  }, [playing, analysis]);
   useEffect(() => {
     const timer = setInterval(() => {
-      if (latest.current.duration > 0) onSnapshot?.(withTracking(tracking, latest.current));
+      if (latest.current.duration > 0) onSnapshot?.(withTracking(tracking, { ...latest.current, ...(analysis && movementSamples.current.length ? { musicMovement: musicMovement(movementSamples.current, mixHistory.current, analysis) } : {}) }));
     }, 5000);
     return () => {
       clearInterval(timer);
-      if (latest.current.duration > 0) onSnapshot?.(withTracking(tracking, latest.current));
+      if (latest.current.duration > 0) onSnapshot?.(withTracking(tracking, { ...latest.current, ...(analysis && movementSamples.current.length ? { musicMovement: musicMovement(movementSamples.current, mixHistory.current, analysis) } : {}) }));
     };
-  }, [onSnapshot, tracking]);
+  }, [onSnapshot, tracking, analysis]);
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
       if (state !== 'active') {
         player.current?.pause();
         setPlaying(false);
         if (player.current) setPos(player.current.position);
-        if (latest.current.duration > 0) onSnapshot?.(withTracking(tracking, latest.current));
+        if (latest.current.duration > 0) onSnapshot?.(withTracking(tracking, { ...latest.current, ...(analysis && movementSamples.current.length ? { musicMovement: musicMovement(movementSamples.current, mixHistory.current, analysis) } : {}) }));
       }
     });
     return () => subscription.remove();
-  }, [onSnapshot, tracking]);
+  }, [onSnapshot, tracking, analysis]);
   const patch = (stem: string, changes: Partial<Mix[string]>) =>
     setMix((value) => ({ ...value, [stem]: { ...value[stem], ...changes } }));
   const perform = async (action: (p: StemPlayer) => Promise<void> | void) => {
@@ -349,9 +432,10 @@ export default function PlayerScreen({
       setTransportBusy(false);
     }
   };
+  const [watchLoopA, setWatchLoopA] = useState<number | null>(null);
   const seek = (time: number) => {
     lastPosition.current = null;
-    return perform((p) => p.seek(time));
+    return perform(async (p) => { await p.seek(time); logPractice('seek'); });
   };
   // [춤 시작] plays only when stopped: StemPlayer.play() while playing would jump back to the paused position.
   const playMusic = async (p: StemPlayer) => {
@@ -420,12 +504,20 @@ export default function PlayerScreen({
   const [displayProposal, setDisplayProposal] = useState<DisplayProposal | null>(null);
   const [agentChoice, setAgentChoice] = useState<{ id: string; accept: boolean } | null>(null);
   const [accepted, setAccepted] = useState<CreativePrompt | null>(null);
+  const lastProposalId = useRef<string | null>(null);
+  useEffect(() => {
+    if (!displayProposal || lastProposalId.current === displayProposal.id) return;
+    lastProposalId.current = displayProposal.id;
+    logPractice('suggestion_shown', { proposalId: displayProposal.id, value: displayProposal.title });
+  }, [displayProposal, logPractice]);
   const resolveSuggestion = (id: string, accept: boolean) => {
+    logPractice('suggestion_response', { proposalId: id, value: accept ? 'accept_requested' : 'dismiss_requested' });
     if (displayProposal?.id === id) {
       setAgentChoice({ id, accept });
       return;
     }
     if (!suggestion || suggestion.id !== id) return;
+    logPractice('suggestion_response', { proposalId: id, value: accept ? 'accept' : 'dismiss' });
     if (accept) setAccepted(suggestion);
     setSuggestion(null);
   };
@@ -455,37 +547,12 @@ export default function PlayerScreen({
       </View>
     );
   return (
-    <View style={s.root}>
-      <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
-        <View style={s.top}>
-          <Pressable
-            accessibilityRole="button"
-            disabled={recordingVideo}
-            onPress={onBack}
-            hitSlop={12}
-            style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 }}
-          >
-            <Icon name="arrow-back" size={21} color={C.text} />
-            <Text style={s.back}>Save and exit</Text>
-          </Pressable>
-          <Text style={s.eyebrow}>MY SESSION</Text>
-        </View>
-        {!!missionTitle && (
-          <Text style={[s.watchTitle, { marginBottom: 10 }]}>Mission · {missionTitle}</Text>
-        )}
-        <View style={s.tabs}>
-          {TABS.map(([key, title]) => (
-            <Pressable
-              key={key}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: tab === key }}
-              disabled={recordingVideo}
-              onPress={() => setTab(key)}
-              style={[s.tab, tab === key && s.tabOn]}
-            >
-              <Text style={[s.tabText, tab === key && s.tabTextOn]}>{title}</Text>
-            </Pressable>
-          ))}
+    <View style={[s.root,{backgroundColor:'#FFF'}]}>
+      <ScrollView style={{flex:1,flexBasis:0,minHeight:0}} contentContainerStyle={[s.content,{paddingHorizontal:32*scale}]} showsVerticalScrollIndicator={false}>
+        <View style={{flexDirection:'row',alignItems:'center',gap:8*scale,paddingVertical:16*scale,marginHorizontal:-8*scale,marginBottom:20*scale}}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tab==='camera'?'Back to practice':'Back to project'} disabled={recordingVideo || takesBusy>0} onPress={()=>tab==='camera'?setTab('mixer'):onBack()} hitSlop={12}><Icon name="arrow-back" size={24*scale} color={C.text}/></Pressable>
+          <View style={{flex:1,gap:4}}><Text numberOfLines={1} style={{fontFamily:'SpaceGrotesk_600SemiBold',fontSize:20*scale}}>{name}</Text><Text style={{fontFamily:'Manrope-Regular',fontSize:12*scale,color:C.sub}}>{tab==='camera'?'Record':'Practice'}</Text></View>
+          <Pressable accessibilityRole="button" accessibilityLabel="More practice controls" onPress={()=>setAdvanced(v=>!v)} hitSlop={12}><Icon name="ellipsis-vertical" size={22} color={C.text}/></Pressable>
         </View>
         {tab === 'camera' && (
           <SessionMixerControls mix={mix} master={master} onLayer={patch} onMaster={setMaster} />
@@ -493,53 +560,68 @@ export default function PlayerScreen({
         {
           <View style={tab === 'camera' ? undefined : s.hidden}>
             <WebcamControls
+              visible={tab === 'camera'}
               projectId={projectId}
               sessionId={sessionId}
               store={tracking}
               playing={playing}
               loop={loopRange}
+              fourCounts={fourCounts}
+              getDebug={() => playbackDebug(job.id, latest.current, analysis, player.current?.position ?? pos)}
               saveRevision={saveRevision}
               missionTitle={missionTitle}
               server={server}
-              canRecord={!!onSaveVideo && !draft && capturePhase === 'idle'}
+              canRecord={!!onSaveVideo && capturePhase === 'idle'}
+              link={projection}
               recordCommand={recordCommand}
               recording={capturePhase === 'recording'}
               phase={capturePhase}
               onRecord={requestRecord}
+              onMovementSample={(sample) => {
+                if (capturePhase !== 'recording' || sample?.recording !== true) return;
+                if (!sample || sample.alignment !== 'approximate' || !Number.isFinite(sample.at) || sample.at < 0 ||
+                  !Number.isFinite(sample.position) || sample.position < 0 || sample.position > 86400 ||
+                  typeof sample.recording !== 'boolean' || !Number.isFinite(sample.speed) || sample.speed < 0 || sample.speed > 100 ||
+                  !(sample.extent === null || (Number.isFinite(sample.extent) && sample.extent >= 0 && sample.extent <= 100)) ||
+                  !sample.parts || typeof sample.parts !== 'object' || Object.keys(sample.parts).length > 16 ||
+                  Object.entries(sample.parts).some(([part, value]) => !['arm_l', 'arm_r', 'leg_l', 'leg_r', 'torso'].includes(part) || !Number.isFinite(value) || value < 0 || value > 100)) return;
+                currentTake()?.samples.push(sample);
+              }}
+              onManualResponse={(id, value) => logPractice('suggestion_response', { proposalId: id, value })}
               onAgent={setDisplayProposal}
               agentChoice={agentChoice}
-              onVideo={handleVideoEvent}
+              onVideo={(event) => {
+                if (event.state === 'started' && event.take) {
+                  const now = Date.now();
+                  takeData.current.set(event.take, { startedAt: now, endedAt: now, samples: [], mix: [mixEvent(now, player.current?.position ?? 0, player.current?.transport.playing ?? false, master, mix)], layerSeconds: {}, sound: { activeSeconds: {}, observedSeconds: {} } });
+                  activeTake.current = event.take;
+                }
+                if ((event.state === 'stopped' || event.state === 'error') && event.take && activeTake.current === event.take) {
+                  const t = takeData.current.get(event.take);
+                  if (t) t.endedAt = Date.now();
+                  activeTake.current = null;
+                }
+                if (event.state !== 'disconnected') logPractice('recording', { value: event.state, ...(event.take ? { take: event.take } : {}), ...(loopRange ? {start:loopRange.start,end:loopRange.end} : {}) });
+                handleVideoEvent(event);
+              }}
             />
           </View>
         }
         <DisplaySuggestion proposal={displayProposal} onResolve={resolveSuggestion} />
-        {draft && (
-          <View style={{ gap: 10, marginTop: 14 }}>
-            <Text style={s.section}>Review recording</Text>
-            <VideoPreview uri={draft.uri} />
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              <Pressable
-                accessibilityRole="button"
-                disabled={savingVideo}
-                style={s.reset}
-                onPress={discardDraft}
-              >
-                <Text style={s.resetText}>Discard</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                disabled={savingVideo}
-                style={s.primary}
-                onPress={saveDraft}
-              >
-                <Text style={s.primaryText}>{savingVideo ? 'Saving…' : 'Save video'}</Text>
-              </Pressable>
-            </View>
-          </View>
-        )}
+        <TakeList
+          takes={takes}
+          onRetry={retryTake}
+          onRemove={(id) => {
+            const item = takes.find((t) => t.id === id);
+            logPractice('discard', { take: id, ...(item?.start != null && item.end != null ? { start: item.start, end: item.end } : {}) });
+            removeTake(id);
+          }}
+        />
         {!!videoNotice && <Text style={s.sub}>{videoNotice}</Text>}
         {/* The mixer stays mounted (watch haptics keep running) and is only hidden on the camera tab. */}
         <View style={tab === 'mixer' ? undefined : s.hidden}>
+          <CompactLayerMixer mix={mix} patch={patch} />
+          <View style={advanced ? undefined : s.hidden}>
           <View style={s.hero}>
             {composition && (
               <Text style={s.sub}>
@@ -598,17 +680,33 @@ export default function PlayerScreen({
           <View style={showWatch ? undefined : s.hidden}>
             {loadedPlayer && (
               <WatchMixerCard
+                transport={{playing,position:pos,duration,busy:transportBusy || capturePhase === 'starting' || capturePhase === 'stopping',loop:loopRange,loopA:watchLoopA}}
+                onTransport={(action) => {
+                  if (transportLock.current || capturePhase === 'starting' || capturePhase === 'stopping') return;
+                  if (action === 'loopA' && !recordingVideo) { setWatchLoopA(player.current?.position ?? pos); return; }
+                  if (action === 'back' || action === 'forward') {
+                    if (recordingVideo) return;
+                    void seek(Math.max(0,Math.min(duration,(player.current?.position ?? pos)+(action === 'back' ? -5 : 5)))); return;
+                  }
+                  void perform(async p => {
+                    if (action === 'play' && !p.playing) await playMusic(p);
+                    if (action === 'pause' && p.playing) { if (capturePhase === 'recording') requestRecord(); await p.pause(); }
+                    if (action === 'clearLoop' && !recordingVideo) { await p.setLoop(null); setLoopRange(null); setWatchLoopA(null); logPractice('loop',{value:'clear'}); }
+                    if (action === 'loopB' && !recordingVideo && watchLoopA !== null && p.position > watchLoopA + .2) {
+                      const range={start:watchLoopA,end:p.position}; await p.setLoop(range); setLoopRange(range); logPractice('loop',{...range,value:'set'});
+                    }
+                  });
+                }}
                 mix={mix}
                 master={master}
                 suggestion={displayProposal ?? suggestion}
                 notifySuggestion={displayProposal?.kind === 'help'}
                 recordAvailable={
-                  !draft &&
                   !!onSaveVideo &&
                   (capturePhase === 'idle' || capturePhase === 'recording')
                 }
                 recording={capturePhase === 'recording'}
-                onRecord={requestRecord}
+                onRecord={()=>{setTab('camera');requestRecord();}}
                 onSuggestion={resolveSuggestion}
                 onCommands={(commands) => {
                   setMix((previous) => applyWatchMixerCommands(previous, commands));
@@ -644,6 +742,15 @@ export default function PlayerScreen({
               </Pressable>
               {showAnalysis && (
                 <View style={s.analysisCard}>
+                  {analysis.mood?.overall && (
+                    <Text style={s.small}>Track mood · {analysis.mood.overall.topMoods.join(' · ')}</Text>
+                  )}
+                  {analysis.mood?.sections.filter(section => section.start <= pos && pos < section.end && section.summary).map(section => (
+                    <Text key={`${section.start}-${section.end}`} style={s.small}>{section.label} mood · {section.summary!.topMoods.join(' · ')}</Text>
+                  ))}
+                  {analysis.descriptors?.overall.cues && (
+                    <Text style={s.small}>Sound: {analysis.descriptors.overall.cues.moodCandidates.join(' · ')} · {analysis.descriptors.overall.cues.texture.replaceAll('_', ' ')}</Text>
+                  )}
                   <View style={s.countRow}>
                     <Text style={s.count}>
                       {beat?.count ?? '–'}
@@ -689,11 +796,17 @@ export default function PlayerScreen({
             </>
           )}
           {!!analysisNotice && <Text style={s.small}>{analysisNotice}</Text>}
+          </View>
         </View>
-        {onFinish && (
+        {takesBusy > 0 && !recordingVideo && (
+          <Text style={[s.small, { marginTop: 20 }]}>
+            {takesBusy === 1 ? 'A take is still saving.' : `${takesBusy} takes are still saving.`} You can leave once they are saved.
+          </Text>
+        )}
+        {onFinish && advanced && (
           <Pressable
             accessibilityRole="button"
-            disabled={recordingVideo}
+            disabled={recordingVideo || takesBusy > 0}
             onPress={() => {
               void perform(async (p) => {
                 await p.pause();
@@ -701,6 +814,7 @@ export default function PlayerScreen({
                   withTracking(tracking, {
                     ...latest.current,
                     position: p.position,
+                    ...(analysis && movementSamples.current.length ? { musicMovement: musicMovement(movementSamples.current, mixHistory.current, analysis) } : {}),
                     listened: listened.current,
                     layerSeconds: { ...layerSeconds.current },
                   }),
@@ -714,6 +828,10 @@ export default function PlayerScreen({
         )}
       </ScrollView>
       <SessionTransport
+        pointA={watchLoopA}
+        onPointA={setWatchLoopA}
+        onRecord={()=>tab === 'mixer' ? setTab('camera') : requestRecord()}
+        recordLabel={tab === 'mixer' ? 'Record' : capturePhase === 'recording' ? 'Stop recording' : 'Start recording'}
         capturePhase={capturePhase}
         recordElapsed={recordElapsed}
         recordingVideo={recordingVideo}
@@ -727,6 +845,7 @@ export default function PlayerScreen({
           perform(async (p) => {
             await p.setLoop(range);
             setLoopRange(range);
+            logPractice('loop', range ? { ...range, value: 'set' } : { value: 'clear' });
           })
         }
         onRateChange={(rate) =>
@@ -751,6 +870,7 @@ export default function PlayerScreen({
     </View>
   );
 }
+type TakeData = { startedAt: number; endedAt: number; samples: MovementSample[]; mix: MixEvent[]; layerSeconds: Record<string, number>; sound: ReturnType<typeof cloneLayerSound> };
 /** The playback snapshot plus the camera tab's totals, once anything was tracked (or restored). */
 function withTracking(store: LiveTrackingStore, snap: PlaybackSnapshot): PlaybackSnapshot {
   const tracking = store.exportTracking();

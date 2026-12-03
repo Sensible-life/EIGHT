@@ -209,8 +209,85 @@
         <div id="phone-line" class="info" style="margin-top: 4px"></div>
       </div>
       <dl id="debug-room"></dl>
+      <button id="inspect-open" class="chip primary" type="button">Open analysis inspector</button>
+      <label class="info" style="display: flex; gap: 6px; align-items: center; margin-top: 6px">
+        <input id="candidate-bubble" type="checkbox" checked /> Character shows intervention candidates (debug)
+      </label>
       <p id="privacy" class="info" style="margin: 0"></p>
     </aside>
+    <dialog id="analysis-inspector" class="analysis-inspector" aria-labelledby="inspect-title">
+      <header class="inspect-header">
+        <div><h2 id="inspect-title">Analysis inspector</h2><span id="inspect-fresh" class="info"></span></div>
+        <div class="inspect-actions">
+          <button id="inspect-freeze" class="chip" type="button">Freeze</button>
+          <button id="inspect-export" class="chip" type="button">Export JSON</button>
+          <button id="inspect-close" class="chip" type="button" aria-label="Close analysis inspector">Close</button>
+        </div>
+      </header>
+      <div class="inspect-transport"><strong id="inspect-record"></strong><span id="inspect-clock"></span><span id="inspect-loop"></span></div>
+      <p id="inspect-project-usage" class="info">Project timeline · no usable motion data</p>
+      <h3>Intervention timing · diagnostic only</h3>
+      <p id="inspect-eligibility" class="info">Waiting for session data.</p>
+      <pre id="inspect-eligibility-data">No timing data</pre>
+      <h3>Repeated movement on the timeline · diagnostic only</h3>
+      <p id="inspect-distant" class="info">Waiting for the phone's timeline comparison.</p>
+      <div id="inspect-distant-groups" class="inspect-repeat"></div>
+      <nav class="inspect-tabs" role="tablist" aria-label="Analysis categories">
+        <button class="chip" role="tab" aria-selected="true" data-inspect-tab="live" aria-controls="inspect-live">Movement / counts</button>
+        <button class="chip" role="tab" aria-selected="false" data-inspect-tab="compare" aria-controls="inspect-compare">Compare videos</button>
+        <button class="chip" role="tab" aria-selected="false" data-inspect-tab="music" aria-controls="inspect-music">Music mood</button>
+        <button class="chip" role="tab" aria-selected="false" data-inspect-tab="layers" aria-controls="inspect-layers">Layer usage</button>
+        <button class="chip" role="tab" aria-selected="false" data-inspect-tab="packets" aria-controls="inspect-packets">JSON packets</button>
+      </nav>
+      <section id="inspect-live" data-inspect-panel="live" role="tabpanel">
+        <div class="inspect-live-grid">
+          <div><canvas id="inspect-camera" class="inspect-camera" width="320" height="240"></canvas>
+            <p class="info">Camera preview is available on the webcam page. The viewer shows relay data only.</p></div>
+          <div>
+            <div id="inspect-counts" class="inspect-counts" aria-label="Live eight count">
+              <span data-count="1">1</span><span data-count="2">2</span><span data-count="3">3</span><span data-count="4">4</span>
+              <span data-count="5">5</span><span data-count="6">6</span><span data-count="7">7</span><span data-count="8">8</span>
+            </div>
+            <p id="inspect-count-note"></p><p id="inspect-repeat-status"></p><p id="inspect-sample" class="info"></p>
+            <p class="info">Repeat a movement across two complete 4-count windows, then change it. A score ≥50% is a heuristic match. Small or occluded movements may have no comparison. Use at least 8 counts for repeat checks; a 4-count-only loop may not complete a comparison. Test pause, seek, speed and A–B loop while listening to the count.</p>
+          </div>
+        </div>
+        <div id="inspect-repeat" class="inspect-repeat"></div>
+        <div class="inspect-actions">
+          <label>Test part <select id="inspect-part"><option>arm_l</option><option>arm_r</option><option>leg_l</option><option>leg_r</option></select></label>
+          <button id="inspect-mark-same" class="chip" type="button">Expected same</button>
+          <button id="inspect-mark-different" class="chip" type="button">Expected different</button>
+          <span id="inspect-annotations" class="info">Manual labels are included in JSON export.</span>
+        </div>
+      </section>
+      <section id="inspect-compare" data-inspect-panel="compare" role="tabpanel" hidden>
+        <p class="info">Record two takes with the connected webcam. Perform a four-count phrase in each, then compare. Recordings stay in this browser and are not saved to your project.</p>
+        <video id="compare-preview" autoplay muted playsinline class="compare-video"></video>
+        <div class="compare-grid">
+          <div><h3>Take A</h3><button id="compare-record-a" class="chip" type="button">Record A</button><video id="compare-video-a" controls playsinline class="compare-video"></video><div class="compare-times"><label>Start (s) <input id="compare-start-a" type="number" min="0" step="0.01" value="0"></label><label>End (s) <input id="compare-end-a" type="number" min="0" step="0.01"></label></div></div>
+          <div><h3>Take B</h3><button id="compare-record-b" class="chip" type="button">Record B</button><video id="compare-video-b" controls playsinline class="compare-video"></video><div class="compare-times"><label>Start (s) <input id="compare-start-b" type="number" min="0" step="0.01" value="0"></label><label>End (s) <input id="compare-end-b" type="number" min="0" step="0.01"></label></div></div>
+        </div>
+        <p class="info">Stop each recording after your movement. Adjust the timestamps to select four counts. Timing is normalized; scores are heuristic, not probabilities. Each take is limited to 60 seconds.</p>
+        <button id="compare-run" class="chip primary" type="button">Compare four counts</button><p id="compare-status" aria-live="polite"></p><div id="compare-results" class="inspect-repeat"></div>
+        <h3>Comparison diagnostics</h3><p class="info">Visibility and window rejections are measured separately for each take. Copy this report when asking for help; it contains aggregate measurements, not video or landmark coordinates.</p>
+        <button id="compare-copy-debug" class="chip" type="button" disabled>Copy diagnostics</button><pre id="compare-debug" tabindex="0">Run a comparison to see the analysis pipeline.</pre>
+      </section>
+      <section id="inspect-music" data-inspect-panel="music" role="tabpanel" hidden>
+        <div class="inspect-actions"><span id="inspect-music-status"></span><button id="inspect-reload" class="chip" type="button">Reload saved analysis</button><button id="inspect-repair-mood" class="chip" type="button">Repair old mood analysis</button></div>
+        <h3>Whole song</h3><p id="inspect-mood-title" class="inspect-mood-title"></p>
+        <p id="inspect-mood-meta" class="info"></p><div id="inspect-mood-scores"></div>
+        <h3>Current section</h3><p id="inspect-mood-section"></p><details><summary>All sections</summary><div id="inspect-sections"></div></details>
+      </section>
+      <section id="inspect-layers" data-inspect-panel="layers" role="tabpanel" hidden>
+        <div class="inspect-actions"><span id="inspect-layer-status"></span><button id="inspect-baseline" class="chip" type="button">Set time baseline</button></div>
+        <p class="info">Set a baseline, solo one layer and play for 10 seconds. Then mute it or pause: signal time should stop increasing (sampling ≈0.5s). Quiet audio below −39 dBFS is excluded. Test on the watch as well. Enabled time and detected-signal time do not prove that a dancer followed that instrument.</p>
+        <div class="inspect-table-wrap"><table class="inspect-table"><thead><tr><th>Layer</th><th>Volume</th><th>State</th><th>Gain</th><th>dBFS est.</th><th>Gate</th><th>Enabled</th><th>Signal time</th><th>Δ baseline</th></tr></thead><tbody id="inspect-layer-rows"></tbody></table></div>
+      </section>
+      <section id="inspect-packets" data-inspect-panel="packets" role="tabpanel" hidden>
+        <label>Source <select id="inspect-source"><option value="telemetry">Phone transport / mixer / recorded sample</option><option value="room">Server movement aggregate</option><option value="webcam_out">Webcam outbound (camera page)</option><option value="music_analysis">Saved music analysis</option></select></label>
+        <p id="inspect-json-info" class="info"></p><pre id="inspect-json" tabindex="0"></pre>
+      </section>
+    </dialog>
     <script type="module" src="/static/display/main.js"></script>
   </body>
 </html>

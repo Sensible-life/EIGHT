@@ -136,3 +136,19 @@ cd <id403>
 | 기종 | delegate | pose_fps | capture_pose p50 / p95 (ms) | detect_rate | id403 A1 (같은 기종) |
 |---|---|---|---|---|---|
 | | | | | | |
+
+
+## Webcam movement history (prototype)
+
+The webcam packet may include `movementHistory` while tracking. It is computed from the existing overlapping movement labels and is scoped to the open webcam page; it is not persisted across sessions. `balance` compares arms plus torso against both legs (head excluded), reports the current >60% bias duration and previous 30–120 second average. The torso is deliberately assigned to upper for this definition, not a physical division of the torso.
+
+`motion` contains the existing normalized whole-body speed, extent, displacement, a finite-difference speed-change estimate and recent distributions. Its acceleration is a derivative of window-averaged speed, not joint acceleration; values and thresholds need calibration. `events` are debounced (0.8 s) per-part labels and their observed durations, `transitions` list adjacent labels per part, and `sequences` contain repeated label-pair and size-variation candidates. These are coarse heuristic observations from overlapping four-second windows; they do not establish identical choreography, true novel movements, physical flow or a long-term personal baseline. A tracking gap interrupts event continuity.
+
+The camera sends these bounded summaries to the relay, which validates and forwards them to viewers; pose landmarks and video are not included. This path does not yet save observations to the project or feed the agent. Music time alignment, long-term baseline, actual movement sequence recognition, threshold tuning and real-camera validation remain to be done.
+
+
+## Webcam four-count trajectory repetition prototype
+
+The phone sends current music position, playback rate, loop range and nearby four-count boundaries from the song's analysed beat grid (count 1→5 and 5→1). The relay sends these to the webcam. The webcam extrapolates the latest position using the playback rate, waits for a fresh clock and a complete analysed four-count, and compares each arm/leg in that music interval. Missing beat data, lost tracking, paused music, seeks and loop discontinuities discard incomplete segments. The standalone webcam supports a manually entered debug BPM; this is a synthetic grid, not the song's detected beat grid. Raw camera motion time and music interval endpoints are both included in match metadata; they are not a synchronized global clock. Network latency is not calibrated.
+
+`repetition.ts` compares shoulder/elbow/wrist relative to the shoulder using shoulder width, and hip/knee/ankle relative to the hip using hip width. Each side needs its own joints and both category anchors; the other half of the body is not required. Unstable/narrow projected widths are excluded. Windows need ≥85% valid frames, sufficient motion and no visibility gap over 0.25 seconds; bounded short gaps are interpolated, not assumed stationary. Resampled and amplitude-normalized displacement paths use bounded DTW with an initial-posture penalty. A heuristic 0.5 score is a candidate threshold, not a validated probability; changing normalization affects scores and needs fresh real-camera calibration. Paths remain in memory, bounded summaries are relayed and fed into manual intervention; results are not persisted. Beat-aligned windows are not semantic movement segmentation. Network latency is not calibrated. A repeat whose loop wraps exactly at a four-count boundary can be dropped; repeated four-count-only loops need explicit wrap events.

@@ -2,9 +2,12 @@ import Slider from '@react-native-community/slider';
 import { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import type { Mix } from '../../audio/mix';
-import { C, STEM_LABELS } from '../../theme';
+import { STEM_LABELS } from '../../theme';
+import { workspaceColors } from '../workspace/design';
 import { Text } from '../../components/ui/text';
 import { Icon } from '../../components/ui/icon';
+
+const C={...workspaceColors,card:'#FFF',bg:'#FFF',cardHi:workspaceColors.pale,line:workspaceColors.border,accent:workspaceColors.purple};
 
 export default function SessionMixerControls({
   mix,

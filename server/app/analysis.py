@@ -10,12 +10,21 @@ from typing import Dict, List, Optional, Tuple
 
 import librosa
 import numpy as np
+from .music_descriptors import describe_music
 
 log = logging.getLogger(__name__)
 
 SR = 22050
 HOP = 512
 ENV_RATE = 10  # envelope 초당 프레임 수
+
+
+def _describe_optional(y, stems, sections):
+    try:
+        return describe_music(y, stems, SR, sections)
+    except Exception:
+        log.exception("Could not compute optional music descriptors")
+        return None
 
 
 # ---------------------------------------------------------------- beats
@@ -182,6 +191,7 @@ def analyze(
             "duration": duration,
             "error": "not enough beats detected",
             "stems": list(stems),
+            "descriptors": _describe_optional(y, st, []),
         }
     d = np.diff(beats)
     ibi = float(d[(d > 0.5 * np.median(d)) & (d < 1.5 * np.median(d))].mean())
@@ -390,6 +400,10 @@ def analyze(
     for e in eights:
         e.pop("beat", None)
 
+    # Extra descriptors are optional: a feature extraction error must not
+    # discard otherwise successful separation, beat and envelope results.
+    descriptors = _describe_optional(y, st, sections)
+
     return {
         "version": 1,
         "duration": round(duration, 3),
@@ -404,4 +418,5 @@ def analyze(
         "accents": accents,
         "stemEvents": events,
         "envelope": envelope,
+        "descriptors": descriptors,
     }

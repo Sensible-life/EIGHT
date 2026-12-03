@@ -155,7 +155,8 @@ class LalalTests(unittest.TestCase):
                 audio = wav_bytes(mix / len(names))
                 with patch("app.lalal.requests.post", side_effect=posts), \
                      patch("app.lalal.requests.get", side_effect=lambda *a, **kw: response(content=audio)), \
-                     patch("app.analysis._beats_beat_this", side_effect=RuntimeError("offline test")):
+                     patch("app.analysis._beats_beat_this", side_effect=RuntimeError("offline test")), \
+                     patch.object(job_worker, "analyze_mood", return_value={"status": "disabled"}):
                     uploaded = self.client.post("/jobs", files={"file": ("song.wav", wav_bytes(mix), "audio/wav")},
                                                 data={"provider": "lalal", "lalal_mode": mode})
                     self.assertEqual(uploaded.status_code, 200, uploaded.text)

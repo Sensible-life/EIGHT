@@ -52,7 +52,7 @@ function runDisplay(move, seconds, { hide = [], asking = false } = {}) {
   assert.ok(f.packet.parts && f.packet.movement && f.packet.space && f.packet.cells.length === 64);
   assert.equal(f.packet.explored.includes('leg_l'), false, 'still legs were not tried');
   assert.ok(f.pose && f.pose.lm.length === N, 'a pose to draw');
-  assert.ok(JSON.stringify(f.packet).length < 4096, 'fits the relay limit');
+  assert.ok(JSON.stringify(f.packet).length < 16384, 'fits the relay limit');
 }
 {
   // legs that are out of frame (knees and feet hidden while dancing) are not lacking
@@ -86,3 +86,24 @@ assert.deepEqual(Object.keys(new DisplayTracker().step(eventAt(0, null), CTX).pa
   assert.deepEqual(p, { active: false, calibrated: false, cells: Array(64).fill(0), source: 'phone' });
 }
 console.log('PASS: display frame loop');
+{
+  const tracker = new DisplayTracker();
+  for (let n = 0; n < FPS * 9; n++) tracker.step(eventAt(n * 1000 / FPS, n < FPS * 4 ? standingImage() : armsOnly(n/FPS)), CTX);
+  tracker.resetMovement();
+  const first = tracker.step(eventAt(9000, standingImage()), CTX);
+  assert.equal(first.status.state, 'tracking', 'new take preserves camera calibration');
+  assert.equal(first.packet.movementHistory, undefined, 'new take excludes pre-recording motion history');
+  assert.ok(!first.packet.repetition?.matches.length, 'new take clears prior repetition matches');
+}
+{
+  // Real display pipeline passes the music clock to the joint comparator (120 BPM, four counts = 2 s).
+  const tracker = new DisplayTracker();
+  const beatWindows = Array.from({length: 12}, (_, i) => ({start: i * 2, end: (i + 1) * 2}));
+  let matched = false;
+  for (let n = 0; n < FPS * 12; n++) {
+    const t = n / FPS, img = t < 4 ? standingImage() : armsOnly(t - 4);
+    const result = tracker.step(eventAt(t * 1000, img), {musicT:t, beatS:.5, beatWindows, rate:1, playing:true, asking:false});
+    if (result.packet.repetition?.matches.some(m => m.part === 'arm_l' && m.similarity >= .9)) matched = true;
+  }
+  assert.ok(matched, 'beat-aligned joint similarity appears in the webcam packet');
+}

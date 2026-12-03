@@ -11,7 +11,6 @@ export function DisplaySuggestion({ proposal, onResolve }: Props) {
   const showReason = !!proposal && reasonId === proposal.id;
   return (
     <>
-      {' '}
       {proposal && (
         <View
           style={{

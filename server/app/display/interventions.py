@@ -30,10 +30,14 @@ class ManualIntervention:
     def trigger(self, observation: Observation | None, now: float) -> None:
         if not self.enabled:
             return
+        repeat_groups = observation.repetition if observation and observation.repetition else {}
+        repeated = [(name, repeat_groups.get(name)) for name in ("arms", "legs")
+                    if repeat_groups.get(name) and repeat_groups[name].get("similar") is True]
+        chosen = repeated[self.sequence % len(repeated)] if repeated else None
         candidates = [
             target for target in TARGETS if observation and target in observation.underused
         ]
-        target = (candidates or list(TARGETS))[self.sequence % len(candidates or TARGETS)]
+        target = chosen[1]["parts"][0] if chosen else (candidates or list(TARGETS))[self.sequence % len(candidates or TARGETS)]
         self.sequence += 1
         self.response = None
         self.response_until = 0.0
@@ -48,9 +52,18 @@ class ManualIntervention:
             reason = "You triggered this suggestion using the display button."
             reason += (
                 " A less-used target from recent movement helped select the idea."
-                if candidates
+                if candidates and not chosen
+                else ""
+                if chosen
                 else " This is an exploration idea, not a conclusion about your movement."
             )
+            if chosen:
+                category, evidence = chosen
+                score = round(evidence["meanSimilarity"] * 100, 1)
+                count = len(evidence["parts"])
+                reason += f" Recent {category} comparison: {score}% average across {count} comparable side(s), a similar-movement candidate."
+                if evidence.get("mirroredParts"):
+                    reason += " This includes a mirrored comparison."
             self.pending = {
                 "id": uuid4().hex,
                 "kind": "suggestion",
@@ -109,12 +122,14 @@ def current_observation(state: dict, now: float) -> Observation | None:
 
 
 async def handle_intervention_message(state: dict, role: str, data: dict) -> bool:
-    if role != "view" or data.get("type") not in (
+    if role not in ("view", "publish") or data.get("type") not in (
         "intervention_trigger",
         "intervention_response",
         "intervention_enabled",
     ):
         return False
+    if role == "publish" and data.get("type") != "intervention_response":
+        return True
     controller = state.setdefault("manual_intervention", ManualIntervention())
     now = time.monotonic()
     if data["type"] == "intervention_trigger":
@@ -126,8 +141,8 @@ async def handle_intervention_message(state: dict, role: str, data: dict) -> boo
     elif not controller.respond(data.get("proposalId"), data.get("choice"), now):
         return True
     packet = json.dumps(controller.packet(now), allow_nan=False)
-    # Only the display channel receives this prototype; audio/recording publishers stay untouched.
-    await asyncio.gather(
-        *(viewer.send_text(packet) for viewer in list(state["viewers"])), return_exceptions=True
-    )
+    recipients = list(state["viewers"])
+    if state.get("publisher") is not None:
+        recipients.append(state["publisher"])
+    await asyncio.gather(*(viewer.send_text(packet) for viewer in recipients), return_exceptions=True)
     return True

@@ -1,0 +1,18 @@
+const assert = require('node:assert/strict');
+const load = require('../load-ts.cjs');
+const { MovementHistory } = load('src/tracking/movementHistory.ts');
+const h = new MovementHistory();
+const part = kind => ({kind, speed:'medium', size:'medium', texture:'smooth', toward:'up', timing:null});
+const usage = {tracking_ok:true, segments:{arm_l:.3,arm_r:.2,torso:.2,leg_l:.1,leg_r:.2}};
+const label = (kind,speed=1) => ({values:{speed,reach:1,travel:[0,0]},parts:{arm_l:part(kind),arm_r:part('hold'),leg_l:part('hold'),leg_r:part('hold'),torso:part('hold')}});
+let out;
+for(let i=0;i<10;i++) out=h.update(i*.2,label('reach'),usage);
+assert.equal(out.balance.upper,.7);
+assert.ok(out.balance.biasDuration>1);
+assert.ok(out.events.some(e=>e.part==='arm_l'&&e.kind==='reach'));
+out=h.update(2,label('reach',2),usage);
+assert.ok(out.motion.acceleration>0);
+h.update(2.2,null,usage);
+out=h.update(3,label('reach',1),usage);
+assert.equal(out.motion.acceleration,null);
+assert.equal(out.balance.biasDuration,0);

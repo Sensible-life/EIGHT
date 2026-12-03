@@ -1,6 +1,6 @@
 import type { MotionResult } from '../../motion/analyze';
 import type { Session } from '../../state/model';
-import { layerShares } from '../../state/model';
+import { layerShares, layerSoundShares } from '../../state/model';
 import { trackingInsights, moveInsights } from '../../tracking/insights';
 import { fromSegments, fromStudio, wholePercents, type BodyShares } from '../../tracking/bodyMap';
 import type { Segment } from '../../tracking/types';
@@ -53,7 +53,8 @@ export function analysisOverview(sessions: Session[], latest?: MotionResult) {
         ? 'leg_l'
         : 'leg_r'
       : null;
-  const layers = layerShares(sessions).filter((item) => item.seconds > 0);
+  const measuredLayers = layerSoundShares(sessions);
+  const layers = (measuredLayers ?? layerShares(sessions)).filter((item) => item.seconds > 0);
   const colors = ['#9E91FF', '#FF8AFF', '#8597F4'];
   const music: MusicSlice[] = layers.slice(0, 3).map((item, i) => ({
     stem: item.stem,
@@ -100,6 +101,7 @@ export function analysisOverview(sessions: Session[], latest?: MotionResult) {
     upperLead,
     legLead,
     music,
+    musicMeasured: measuredLayers !== null,
     movements,
     movesAvailable: !!moves,
     leadingMovement,

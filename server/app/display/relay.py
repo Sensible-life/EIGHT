@@ -5,11 +5,14 @@ import json
 import time
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from ..display_agent import MovementGuide
-from .state import ROOM, DEMO_ROOM, RECORDINGS, rooms
-from .protocol import parse_movement, parse_parts, parse_space, parse_body, parse_targets
-from .recordings import handle_record_message
+from .state import ROOM, DEMO_ROOM, rooms
+from .protocol import parse_movement, parse_parts, parse_space, parse_body, parse_targets, parse_movement_history, parse_repetition
+from .recordings import handle_record_message, release_all
+from .eligibility import handle_timeline_repetition
 from .observations import publish_observation
 from .interventions import handle_intervention_message
+from .preview import handle_preview_message
+from .diagnostics import handle_debug_message, request_debug
 
 router = APIRouter()
 
@@ -38,13 +41,19 @@ async def relay(ws: WebSocket, room: str, role: str):
             "cam": None,
         },
     )
-    if (role == "publish" and state["publisher"] is not None) or (
-        role == "camera" and state["camera"] is not None
-    ):
+    if role == "camera" and state["camera"] is not None:
         await ws.close(code=1008)
         return
     if role == "publish":
+        # A phone keeps one room across sessions (the display address stays the same), so a new connection
+        # replaces one left behind by an app that was closed or reloaded before its socket ended. The old
+        # connection's takes can no longer be downloaded. Take the slot first so the old cleanup leaves it alone.
+        stale = state["publisher"]
         state["publisher"] = ws
+        if stale is not None:
+            release_all(state)
+            state.pop("timeline_repetition", None)
+            await asyncio.gather(stale.close(code=1000), return_exceptions=True)
         # A demo page (?demo=1: its scripted dancer, read like a webcam) asks sooner, so its whole loop shows within a minute.
         state["demo"] = ws.query_params.get("demo") == "1" or room == DEMO_ROOM
         state["guide"] = (
@@ -61,6 +70,11 @@ async def relay(ws: WebSocket, room: str, role: str):
             if state["demo"]
             else MovementGuide()
         )
+        manual = state.get("manual_intervention")
+        if manual:
+            await ws.send_text(json.dumps(manual.packet(time.monotonic())))
+        if state.get("debuggers"):
+            await request_debug(state)
     elif (
         role == "camera"
     ):  # a webcam display page (/display?room=) reading the dancer for the phone's session
@@ -79,20 +93,32 @@ async def relay(ws: WebSocket, room: str, role: str):
     try:
         while True:
             raw = await ws.receive_text()
-            if len(raw) > 4096:
+            # A completed take may carry up to 160 four-count motion descriptors.
+            if len(raw) > (256000 if role == 'camera' else 32768):
                 continue
             try:
                 data = json.loads(raw)
                 if not isinstance(data, dict):
                     continue
+                if role != 'camera' and len(raw) > 16384 and data.get('type') != 'timeline_repetition':
+                    continue
+                if await handle_preview_message(ws, state, role, data):
+                    continue
+                if await handle_debug_message(ws, state, role, data):
+                    continue
                 if await handle_intervention_message(state, role, data):
                     continue
                 if await handle_record_message(ws, state, room, role, data):
                     continue
+                if handle_timeline_repetition(state, role, data):
+                    continue
                 if role == "camera":  # kept until the phone's next packet carries it to the viewers
-                    cam = {"at": time.monotonic(), "answering": data.get("answering") is True}
+                    cam = {"at": time.monotonic(), "answering": data.get("answering") is True,
+                           "recording": data.get("recording") is True}
                     for key, check in (
                         ("movement", parse_movement),
+                        ("movementHistory", parse_movement_history),
+                        ("repetition", parse_repetition),
                         ("parts", parse_parts),
                         ("space", parse_space),
                         ("body", parse_body),
@@ -144,27 +170,35 @@ async def relay(ws: WebSocket, room: str, role: str):
         # must not leave its camera/publisher reference in the registry.
         disconnect_notice = None
         publisher = state.get("publisher")
-        if role == "publish":
-            take = state.pop("take", None)
-            if take:
-                (RECORDINGS / f"{take}.mp4").unlink(missing_ok=True)
+        current_publisher = role == "publish" and publisher is ws  # not one replaced by a newer connection
+        if current_publisher:
+            release_all(state)  # nobody is left to download the takes
+            state.pop("timeline_repetition", None)
             state["publisher"] = None
             state["last"] = None
             state["last_at"] = None
             state["guide"] = None
+            for key in ("last_debug", "playback_debug", "playback_debug_at", "last_analysis_sample"):
+                state.pop(key, None)
         elif role == "camera":
-            if state.get("take") and publisher:
-                disconnect_notice = json.dumps(
-                    {"type": "record_event", "state": "error", "message": "Webcam disconnected."}
-                )
+            take = state.get("take")
+            if take:  # the take being recorded is lost; earlier takes may still finish uploading
+                state.setdefault("takes", {}).get(take, {})["status"] = "failed"
                 state["take"] = None
+                if publisher:
+                    disconnect_notice = json.dumps(
+                        {"type": "record_event", "state": "error", "take": take, "message": "Webcam disconnected."}
+                    )
             state["camera"] = None
             state["cam"] = None
         else:
             state["viewers"].discard(ws)
+            state.get("debuggers", set()).discard(ws)
         if state["publisher"] is None and state["camera"] is None and not state["viewers"]:
             rooms.pop(room, None)
-        if role == "publish":
+        if current_publisher:
             await broadcast(state, '{"active":false,"cells":[]}')
         elif disconnect_notice:
             await asyncio.gather(publisher.send_text(disconnect_notice), return_exceptions=True)
+        if role == "view":
+            await request_debug(state)

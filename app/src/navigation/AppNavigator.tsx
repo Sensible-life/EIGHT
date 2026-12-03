@@ -73,6 +73,7 @@ export default function AppNavigator() {
 }
 function Frame({ options }: { options: (tabSwitch: boolean) => StackNavigationOptions }) {
   const path = usePathname();
+  // Missions keep their immersive dark surface; editor and practice use the workspace palette.
   const immersive = path === '/mission';
   const tabNavigation = useRef<((path: string) => void) | null>(null);
   return (
@@ -83,7 +84,7 @@ function Frame({ options }: { options: (tabSwitch: boolean) => StackNavigationOp
           <View style={s.stack}>
             <ScreenStack options={options} />
           </View>
-          {path !== '/session' && (
+          {!['/session', '/new-session', '/choose-music', '/editor','/project'].includes(path) && (
             <BottomNavigation
               path={path}
               onSelectTab={(target) => tabNavigation.current?.(target)}

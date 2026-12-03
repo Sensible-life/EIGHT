@@ -5,6 +5,7 @@ node_modules/
 server/.venv/
 server/data/
 server/private_data/
+server/.cache/
 __pycache__/
 *.pyc
 .DS_Store

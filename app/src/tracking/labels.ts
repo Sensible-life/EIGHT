@@ -26,12 +26,12 @@ export type Direction = 'in place' | 'left' | 'right' | 'up' | 'down' | 'side to
 export type Lead = 'head' | PartName | 'whole body' | null;
 export type MovementLabel = {
   speed: Speed; size: Size; direction: Direction; texture: Texture; lead: Lead; timing: Timing;
-  values: { speed: number; reach: number; travel: [number, number] };
+  values: { speed: number; reach: number; travel: [number, number]; partSpeeds: Partial<Record<PartName, number>> };
   parts: Record<PartName, PartLabel>;
   space: SpaceLabel | null;
 };
 /** One frame: image landmarks (0..1, not mirrored; image x grows to the dancer's left), visibility, frame width / height. */
-export type LabelFrame = { tMs: number; image: [number, number][]; visibility: number[]; aspect: number; musicT: number | null; beatS: number | null };
+export type LabelFrame = { tMs: number; image: [number, number][]; visibility: number[]; aspect: number; musicT: number | null; beatS: number | null; beatTimes?: number[] };
 
 const LIMBS = [
   { name: 'arm_l', root: 11, mid: 13, end: 15 }, { name: 'arm_r', root: 12, mid: 14, end: 16 },
@@ -63,7 +63,7 @@ const winding = (path: P2[]) => {
   return { turn, lo, hi };
 };
 
-type Sample = { t: number; music: number | null; beat: number | null; T: number; hip: P2; feet: P2 | null; rel: Map<number, P2> };
+type Sample = { t: number; music: number | null; beat: number | null; beatTimes: number[] | null; T: number; hip: P2; feet: P2 | null; rel: Map<number, P2> };
 /** How fast each part seems to move while the dancer stands still (landmark jitter), torso lengths / s; foot = in the room. */
 type Noise = Record<PartName | 'head' | 'foot', number>;
 type Home = { hip: P2; T: number; feet: P2; leg: number; noise: Noise };
@@ -136,7 +136,7 @@ export class MovementLabeler {
     const rel = new Map<number, P2>(); // joint -> position from the hip middle, torso lengths
     for (const j of JOINTS) if (seen(j)) rel.set(j, ease([(at(j)[0] - hipRaw[0]) / T, (at(j)[1] - hipRaw[1]) / T], prev?.rel.get(j)));
     const feet = seen(27) && seen(28) ? ease(mid(at(27), at(28)), prev?.feet) : null; // image units, like hip
-    this.samples.push({ t, music: f.musicT ?? null, beat: f.beatS ?? null, T: prev ? prev.T + a * (T - prev.T) : T, hip: ease(hipRaw, prev?.hip), feet, rel });
+    this.samples.push({ t, music: f.musicT ?? null, beat: f.beatS ?? null, beatTimes: f.beatTimes ?? null, T: prev ? prev.T + a * (T - prev.T) : T, hip: ease(hipRaw, prev?.hip), feet, rel });
     while (t - this.samples[0].t > c.window_s) this.samples.shift();
     if (!this.home) this.calibrate();
     if (!this.home) return;
@@ -194,8 +194,9 @@ export class MovementLabeler {
       if (p === null || x === null || n === null) continue;
       if (x < m || x < p || x <= n || q.music === null || !(q.beat !== null && q.beat > 0)) continue;
       const phase = ((q.music / q.beat) % 1 + 1) % 1;
+      const distance = q.beatTimes?.length ? Math.min(...q.beatTimes.map(t => Math.abs(q.music! - t))) / q.beat : Math.min(phase, 1 - phase);
       peaks++;
-      if (Math.min(phase, 1 - phase) <= c.beat_near) on++;
+      if (distance <= c.beat_near) on++;
     }
     const timing: Timing = peaks < 3 ? null : on / peaks >= 0.6 ? 'on beat' : on / peaks <= 0.3 ? 'off beat' : 'mixed';
     return { speed, size, texture: Math.max(...vals) / m >= c.sharp ? 'sharp' : 'smooth', timing, mean: m };
@@ -318,7 +319,7 @@ export class MovementLabeler {
     return {
       speed: whole.speed, size: whole.size, direction, texture: whole.texture,
       lead: whole.speed === 'still' ? null : means[top]! / (all * names.length) >= c.lead_share ? top : 'whole body', timing: whole.timing,
-      values: { speed: r2(all), reach: r2(reach), travel: [r2(dx), r2(dy)] }, parts, space,
+      values: { speed: r2(all), reach: r2(reach), travel: [r2(dx), r2(dy)], partSpeeds: Object.fromEntries(Object.entries(means).filter(([name]) => name !== 'head').map(([name, value]) => [name, r2(value!)])) }, parts, space,
     };
   }
 }

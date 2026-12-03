@@ -483,6 +483,41 @@ body.idle .bar {
 .hidden {
   display: none !important;
 }
+/* Opt-in analysis test bench; independent of the dancer-facing display. */
+.analysis-inspector {
+  width: min(1100px, calc(100vw - 40px)); max-height: calc(100dvh - 40px);
+  box-sizing: border-box; overflow: auto; padding: clamp(16px, 2.5vw, 28px);
+  border: 1px solid #ffffff30; border-radius: 18px; color: var(--text, #f6f0ff);
+  background: #1c1830; font-family: inherit; font-size: 14px; line-height: 1.5;
+}
+.analysis-inspector::backdrop { background: #0c091cb3; }
+.analysis-inspector h2, .analysis-inspector h3 { margin: 0 0 8px; }
+.analysis-inspector p { margin: 8px 0 14px; }
+.analysis-inspector [hidden] { display: none !important; }
+.inspect-header, .inspect-actions, .inspect-transport, .inspect-tabs { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.inspect-header { justify-content: space-between; }
+.inspect-transport { margin: 18px 0 12px; padding: 12px; background: #ffffff08; border-radius: 10px; font-variant-numeric: tabular-nums; }
+.inspect-transport .recording { color: #ff8aa8; }
+.inspect-tabs { border-bottom: 1px solid #ffffff20; padding-bottom: 12px; margin-bottom: 18px; }
+.inspect-tabs [aria-selected='true'] { background: #7c60bd; color: white; }
+.inspect-live-grid { display: grid; grid-template-columns: minmax(200px, 1fr) 2fr; gap: 20px; }
+.inspect-camera { width: 100%; aspect-ratio: 4/3; object-fit: contain; background: #100d20; border-radius: 10px; }
+.inspect-counts { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; }
+.inspect-counts span { text-align: center; padding: 12px 0; border-radius: 8px; background: #ffffff0d; font-size: 22px; font-variant-numeric: tabular-nums; }
+.inspect-counts span.active { background: #dab4ff; color: #1c1830; box-shadow: 0 0 20px #bb6dff30; }
+.inspect-repeat { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 16px 0; }
+.inspect-card { border: 1px solid #ffffff20; padding: 12px; border-radius: 10px; font-variant-numeric: tabular-nums; }
+.inspect-pass { color: #a2ebd1; }.inspect-muted { color: #c9bedb; }
+.inspect-table-wrap { overflow-x: auto; }
+.inspect-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.inspect-table th, .inspect-table td { text-align: left; padding: 10px 8px; white-space: nowrap; border-bottom: 1px solid #ffffff18; }
+.inspect-table th { color: #c9bedb; font-weight: 500; }
+.analysis-inspector select { padding: 7px 10px; background: #302640; border: 1px solid #ffffff30; border-radius: 8px; color: inherit; font: inherit; }
+.inspect-mood-title { font-size: 24px; color: #e0bdff; }
+.inspect-score { display: grid; grid-template-columns: 110px 1fr 60px; gap: 12px; align-items: center; margin: 6px 0; font-variant-numeric: tabular-nums; }
+.inspect-score meter { width: 100%; accent-color: #c992f5; }
+#inspect-json { background: #110e20; padding: 16px; overflow: auto; max-height: 55vh; font-size: 12px; border-radius: 10px; white-space: pre; }
+@media (max-width: 700px) { .inspect-live-grid, .inspect-repeat { grid-template-columns: 1fr; } .inspect-camera { max-height: 200px; } .analysis-inspector { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); } }
 /* debug view */
 .debug {
   position: fixed;
@@ -622,3 +657,17 @@ body.idle .bar {
   opacity: 0.45;
   cursor: wait;
 }
+
+.compare-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; }
+.compare-grid > div { min-width:0; }
+.compare-video { display:block; width:100%; max-height:260px; background:#0e0b14; margin:8px 0; }
+.compare-times { display:flex; gap:12px; flex-wrap:wrap; }
+.compare-times input { width:80px; }
+@media(max-width:700px) { .compare-grid { grid-template-columns:1fr; } }
+
+.evidence-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; }
+.evidence-pair p { overflow-wrap:anywhere; }
+.evidence-pair figure { margin:12px 0; }
+.evidence-pair img { display:block; width:100%; height:260px; object-fit:contain; background:#100d19; }
+.evidence-pair figcaption { font-size:13px; color:#c7bdd9; padding:6px 0; }
+@media(max-width:600px) { .evidence-pair { gap:8px; } .evidence-pair img { height:180px; } }

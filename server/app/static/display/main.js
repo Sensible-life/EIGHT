@@ -7,6 +7,8 @@ import { createIntervention } from './intervention.js';
 import { paintEight } from './eight-colors.js';
 import { roomDebug, installDebugDragging } from './debug.js';
 import { startReader } from './reader.js';
+import { createInspector } from './inspector.js';
+import { createCandidateBubble } from './candidate-bubble.js';
 const state = { lastData: null, sticky: false, debugOpen: false, proposalKind: null };
 
 const session = createDisplaySession();
@@ -32,11 +34,26 @@ const redrawLabels = () =>
   drawLabels(state.lastData?.parts, state.lastData?.space, lackingOf(state.lastData), true);
 
 // ---- the character: "..." while it asks (one dot fills per second of an O), then the idea or a short answer ----
+let proposalEvidence = null, evidenceKey = null;
+const evidenceButton = document.createElement('button');
+evidenceButton.id = 'proposal-evidence'; evidenceButton.className = 'hidden';
+evidenceButton.textContent = 'View evidence / 근거 보기';
+$('guide-reason').after(evidenceButton);
+evidenceButton.onclick = () => inspector.openEvidence(proposalEvidence?.summary, proposalEvidence?.reason);
 const { setHold, showGuide } = createGuide({
   getWords: T,
   onProposal: (proposal) => {
     activeProposal = proposal?.id ?? null;
     state.proposalKind = proposal?.kind ?? null;
+    const distant = state.lastData?.interventionEligibility?.distantRepetition;
+    const isDistant = proposal?.debug && proposal.id.includes('distant_repetition');
+    const key = proposal?.id ?? null;
+    if (key !== evidenceKey) {
+      evidenceKey = key;
+      proposalEvidence = proposal ? { summary: isDistant && distant?.status === 'ready' ? structuredClone(distant) : null, reason: proposal.reason ?? 'No saved timeline-video reference is attached to this intervention.' } : null;
+    }
+    evidenceButton.classList.toggle('hidden', !proposal);
+
   },
   onEnabled: (on) => {
     enabled = on;
@@ -65,13 +82,25 @@ const clear = (key) => {
 const send = (obj) => {
   if (view && view.readyState === WebSocket.OPEN) view.send(JSON.stringify(obj));
 };
+const inspector = createInspector({ room: session.room, setSubscription: enabled => send({ type: 'debug_enabled', enabled }) });
+// Debug: the character says when the server's intervention conditions are met (no suggestion is made).
+const candidate = createCandidateBubble({ getWords: T, getEligibility: () => state.lastData?.interventionEligibility });
 const intervention = createIntervention({
   send,
   showGuide,
   getWords: T,
-  getAutomatic: () => (session.automatic ? state.lastData?.agent : null),
+  getAutomatic: () => (session.automatic ? state.lastData?.agent : null) ?? candidate.agent(),
 });
+$('candidate-bubble').checked = candidate.enabled;
+$('candidate-bubble').onchange = (e) => {
+  candidate.setEnabled(e.target.checked);
+  intervention.render();
+};
 const answer = (choice) => {
+  if (candidate.dismiss(activeProposal)) {
+    intervention.render();
+    return;
+  }
   if (intervention.respond(activeProposal, choice)) return;
   if (activeProposal) send({ type: 'agent_response', proposalId: activeProposal, choice });
 };
@@ -88,15 +117,18 @@ $('yes').onclick = () => answer('accept');
 $('no').onclick = () => answer('dismiss');
 function render(data) {
   clearTimeout(timer);
-  if (!data.active || !Array.isArray(data.cells) || data.cells.length !== 64) {
+  if (!Array.isArray(data.cells) || data.cells.length !== 64 || (!data.active && !Object.hasOwn(data, 'timelineUsage') && !Object.hasOwn(data, 'latestTakeUsage'))) {
     clear('waiting');
     return;
   }
   state.lastData = data;
-  setStatus(isDemo ? 'sim' : 'live', true);
+  setStatus(data.active ? (isDemo ? 'sim' : 'live') : 'waiting', !!data.active);
   $('mode').textContent =
     data.missionTitle && !isDemo ? ` · MISSION · ${data.missionTitle}` : ` · ${modeLabel}`;
-  drawLabels(data.parts, data.space, lackingOf(data));
+  if (Object.hasOwn(data, 'timelineUsage')) $('mode').textContent += data.timelineUsage ? ' · PROJECT TIMELINE' : ' · NO TIMELINE DATA';
+  else if (Object.hasOwn(data, 'latestTakeUsage')) $('mode').textContent += data.latestTakeUsage ? ' · LATEST SAVED TAKE' : ' · NO TAKE DATA';
+  else if (Object.hasOwn(data, 'projectRecordedUsage')) $('mode').textContent += data.projectRecordedUsage ? ' · PROJECT SAVED TAKES' : ' · PROJECT DATA UNAVAILABLE';
+  drawLabels(data.active ? data.parts : null, data.active ? data.space : null, data.active ? lackingOf(data) : []);
   paintEight(data);
   intervention.render();
   if (state.debugOpen) roomDebug(data);
@@ -107,10 +139,12 @@ function connect() {
   view.onopen = () => {
     setStatus('waiting', false);
     intervention.setConnected(true);
+    inspector.connected();
   };
   view.onmessage = (e) => {
     try {
       const packet = JSON.parse(e.data);
+      if (inspector.receive(packet)) return;
       if (!intervention.receive(packet)) render(packet);
     } catch {
       clear('invalid');
@@ -196,7 +230,7 @@ $('debug-webcam').classList.toggle('hidden', !webcam && !isDemo);
 $('debug-inputs').classList.toggle('hidden', isDemo);
 $('video').classList.toggle('hidden', isDemo);
 addEventListener('keydown', (e) => {
-  if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || $('analysis-inspector').open || e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key.toLowerCase();
   if (k === 'd') setDebug(!state.debugOpen);
   else if (k === 'l') setLabels(!labelsOn);
@@ -252,6 +286,6 @@ setLabels(recall('eight.labels'));
 setDebug(recall('eight.debug'));
 document.fonts?.ready.then(redrawLabels); // underlines follow the text once the font is in
 connect();
-if (webcam || isDemo) startReader({ session, state, notice, answer, setHold });
+if (webcam || isDemo) startReader({ session, state, notice, answer, setHold, inspector });
 
 // ---- reading the dancer on this computer: the webcam, or (demo) a scripted dancer; the same tracking code as the phone ----

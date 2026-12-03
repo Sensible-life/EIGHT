@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import { useEffect, useRef } from 'react';
 import { Pressable, View } from 'react-native';
 import WatchNative from '../../../modules/watch-haptics';
+import { isWatchTransportAction, type WatchTransportState, type WatchTransportAction } from '../../audio/watchTransport';
 import type { Mix } from '../../audio/mix';
 import { isWatchMixerCommand, type WatchMixerCommand } from '../../audio/watchMixer';
 import { C, STEM_LABELS } from '../../theme';
@@ -19,6 +20,8 @@ export default function WatchMixerCard({
   recordAvailable,
   recording,
   onRecord,
+  transport,
+  onTransport,
 }: {
   mix: Mix;
   master: number;
@@ -29,6 +32,8 @@ export default function WatchMixerCard({
   recordAvailable: boolean;
   recording: boolean;
   onRecord: () => void;
+  transport: WatchTransportState;
+  onTransport: (action: WatchTransportAction) => void;
 }) {
   const { connected, status: connectionStatus, reportWatchError } = useDevice();
   const session = useRef(''),
@@ -37,6 +42,8 @@ export default function WatchMixerCard({
     callback = useRef(onCommands),
     currentSuggestion = useRef(suggestion),
     suggestionCallback = useRef(onSuggestion);
+  const transportRef = useRef({transport,onTransport});
+  useEffect(() => { transportRef.current = {transport,onTransport}; }, [transport,onTransport]);
   const notified = useRef('');
   const currentRecording = useRef({ recordAvailable, recording, onRecord });
   useEffect(() => {
@@ -81,7 +88,8 @@ export default function WatchMixerCard({
           await WatchNative!.mixer(
             JSON.stringify({
               session: session.current,
-              controlsVersion: 2,
+              controlsVersion: 3,
+              transport: transportRef.current.transport,
               masterPercent: Math.round(currentMaster.current * 100),
               layers,
               suggestion: currentSuggestion.current,
@@ -103,6 +111,9 @@ export default function WatchMixerCard({
               (command.choice === 'accept' || command.choice === 'dismiss')
             )
               suggestionCallback.current(command.suggestionId, command.choice === 'accept');
+          for (const command of result.commands) {
+            if (command?.session === session.current && isWatchTransportAction(command.transportAction)) transportRef.current.onTransport(command.transportAction);
+          }
           for (const command of result.commands)
             if (
               command &&

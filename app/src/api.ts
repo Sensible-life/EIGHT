@@ -40,6 +40,31 @@ export interface Phrase { start: number; end: number; section: string; eights: n
 export interface Accent { t: number; strength: number; count: number; offbeat: boolean }
 export interface StemEvent { t: number; stem: string; type: 'enter' | 'exit'; eight: number }
 
+export interface SoundFeatures {
+  activeFrameRatio: number; rms: number; spectralCentroidHz: number; spectralFlatness: number;
+  mfccMean: number[]; chromaMean: number[]; chromaChange: number;
+}
+export interface MusicDescriptors {
+  version: number; chromaOrder: string[]; unitNotes: Record<string, string>;
+  overall: SoundRegion; sections: (SoundRegion & { start: number; end: number; label: string })[];
+}
+export interface SoundRegion {
+  mix: SoundFeatures | null; stems: Record<string, SoundFeatures | null>;
+  cues: { energy: string; brightness: string; texture: string; moodCandidates: string[];
+    tensionProxy: { harmonicChange: number; meaning: string }; emotion: null; interpretation: string } | null;
+}
+export interface MusicMoodSummary {
+  topMoods: string[]; similarities: Record<string, number>; topMoodMargin: number;
+  dimensions: Record<string, { candidate: string; margin: number }>;
+  analyzedSeconds: number; coverage: number;
+}
+export interface MusicMood {
+  version: number; status: 'ready' | 'silent' | 'unavailable' | 'disabled';
+  model: string; revision: string; labelVersion: number; method: string; scoreMeaning: string;
+  windowSeconds: number; overall: MusicMoodSummary | null;
+  sections: { label: string; start: number; end: number; summary: MusicMoodSummary | null }[];
+  note: string; error?: string;
+}
 export interface Analysis {
   version: number;
   duration: number;
@@ -54,6 +79,8 @@ export interface Analysis {
   accents: Accent[];
   stemEvents: StemEvent[];
   envelope: { rate: number; mix: number[]; stems: Record<string, number[]> };
+  descriptors?: MusicDescriptors | null;
+  mood?: MusicMood;
   separation: { model: string; shifts: number; device: string; seconds: number; provider?: SeparationProvider; lalal_mode?: LalalMode; lalal_stems?: LalalStem[] | null; split_vocals?: boolean };
 }
 
@@ -81,6 +108,7 @@ export const api = {
   jobs: (base: string) => fetch(`${clean(base)}/jobs`).then(r => json<Job[]>(r)),
   job: (base: string, id: string) => fetch(`${clean(base)}/jobs/${id}`).then(r => json<Job>(r)),
   analysis: (base: string, id: string) => fetch(`${clean(base)}/jobs/${id}/analysis`).then(r => json<Analysis>(r)),
+  refreshDescriptors: (base: string, id: string) => fetch(`${clean(base)}/jobs/${id}/analysis/descriptors`, { method: 'POST' }).then(r => json<MusicDescriptors>(r)),
   remove: (base: string, id: string) => fetch(`${clean(base)}/jobs/${id}`, { method: 'DELETE' }).then(r => json<{ ok: boolean }>(r)),
   upload: async (base: string, file: { uri: string; name: string; mimeType?: string; file?: File }, opt: UploadOptions, signal?: AbortSignal) => {
     const form = new FormData();

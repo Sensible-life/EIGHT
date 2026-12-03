@@ -6,6 +6,7 @@ Keep all optional analysis fields, including ones not rendered by today's UI.
 import math
 from ..display_agent import TARGETS
 from .state import LIMBS
+from .similarity import METHOD, valid_counts
 
 
 def is_fraction(value):
@@ -150,3 +151,82 @@ def parse_targets(value):
     ):
         return None
     return list(dict.fromkeys(value))
+
+
+def parse_movement_history(value):
+    """Validate bounded, aggregate-only webcam history; no raw landmarks."""
+    if not isinstance(value, dict) or set(value) != {"version", "clock", "observedAt", "balance", "motion", "events", "sequences", "transitions", "note"}:
+        return None
+    if value["version"] != 1 or value["clock"] != "webcam_monotonic_seconds":
+        return None
+    def valid(x, depth=0):
+        if depth > 6:
+            return False
+        if x is None or type(x) is bool:
+            return True
+        if type(x) in (float, int):
+            return math.isfinite(x) and abs(x) <= 1e9
+        if isinstance(x, str):
+            return len(x) <= 200
+        if isinstance(x, list):
+            return len(x) <= 48 and all(valid(v, depth + 1) for v in x)
+        if isinstance(x, dict):
+            return len(x) <= 16 and all(isinstance(k, str) and len(k) <= 40 and valid(v, depth + 1) for k, v in x.items())
+        return False
+    return value if valid(value) else None
+
+
+def parse_repetition(value):
+    """Accept bounded similarity summaries only; joint trajectories stay on the client."""
+    if not isinstance(value, dict) or set(value) != {"version", "method", "threshold", "windowCounts", "status", "matches"}:
+        return None
+    if (value["version"], value["method"]) not in ((2, "normalized_2d_trajectory_dtw"), (3, "beat_aligned_kinematics_v3"), (4, METHOD)) or not is_fraction(value["threshold"]) or value["windowCounts"] != 4 or value["status"] not in ("waiting_for_beat", "collecting", "ready"):
+        return None
+    def number(x, limit):
+        return type(x) in (int, float) and math.isfinite(x) and 0 <= x <= limit
+    if not isinstance(value["matches"], list) or len(value["matches"]) > 4:
+        return None
+    seen_parts = set()
+    for m in value["matches"]:
+        if not isinstance(m, dict) or set(m) - {"counts"} != {"part", "similarity", "mirrored", "relation", "current", "previous", "amplitudeRatio", "durationRatio", "postureDistance"}:
+            return None
+        if ("counts" in m and not valid_counts(m["counts"])) or (value["version"] >= 3 and "counts" not in m):
+            return None
+        if m["part"] not in LIMBS or not is_fraction(m["similarity"]) or type(m["mirrored"]) is not bool or m["relation"] not in ("same_candidate", "variation_candidate", "different"):
+            return None
+        if m["part"] in seen_parts:
+            return None
+        seen_parts.add(m["part"])
+        if not number(m["amplitudeRatio"], 100) or not number(m["durationRatio"], 100) or not number(m["postureDistance"], 100):
+            return None
+        for key in ("current", "previous"):
+            interval = m[key]
+            if not isinstance(interval, dict) or set(interval) != {"start", "end", "musicStart", "musicEnd"} or not number(interval["start"], 1e9) or not number(interval["end"], 1e9) or interval["end"] <= interval["start"] or not number(interval["musicStart"], 86400) or not number(interval["musicEnd"], 86400) or interval["musicEnd"] <= interval["musicStart"]:
+                return None
+        if m["previous"]["end"] > m["current"]["start"] + .001:
+            return None
+    return value
+
+
+def summarize_repetition(repetition):
+    """Summarize arms and legs independently, grouped by the same pair of windows."""
+    if not repetition or repetition.get("status") != "ready":
+        return None
+    def summarize(prefix):
+        groups = {}
+        for match in repetition["matches"]:
+            if not match["part"].startswith(prefix):
+                continue
+            previous, current = match["previous"], match["current"]
+            key = (previous["start"], previous["end"], current["start"], current["end"])
+            groups.setdefault(key, []).append(match)
+        if not groups:
+            return None
+        group = max(groups.values(), key=lambda items: (len(items), items[0]["previous"]["end"]))
+        mean = sum(item["similarity"] for item in group) / len(group)
+        return {"meanSimilarity": round(mean, 3), "threshold": 0.5, "similar": mean >= 0.5,
+                "parts": [item["part"] for item in group],
+                "mirroredParts": [item["part"] for item in group if item["mirrored"]],
+                "previous": group[0]["previous"], "current": group[0]["current"]}
+    arms, legs = summarize("arm_"), summarize("leg_")
+    return {"arms": arms, "legs": legs} if arms or legs else None

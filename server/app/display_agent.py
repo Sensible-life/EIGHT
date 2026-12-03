@@ -39,6 +39,7 @@ class Observation:
     movement: dict | None = None
     parts: dict | None = None
     space: dict | None = None
+    repetition: dict | None = None  # bounded score summary, no raw pose or video
 
 
 @dataclass(frozen=True)
@@ -100,6 +101,12 @@ class LocalPromptGenerator:
     }
 
     def generate(self, observation: Observation, target: str) -> ProposalText:
+        category = "arms" if target.startswith("arm_") else "legs" if target.startswith("leg_") else None
+        evidence = (observation.repetition or {}).get(category) if category else None
+        if evidence and evidence.get("similar"):
+            if category == "arms":
+                return ProposalText("You used a similar arm movement before. Try a different one.", "Explore a different arm pathway or shape.", "")
+            return ProposalText("You used a similar leg movement before. Try a different one.", "Explore a different step or direction.", "")
         return self.PROMPTS[target]
 
 

@@ -5,6 +5,8 @@ import json
 import math
 import time
 from ..display_agent import Observation
+from .diagnostics import publish_debug
+from .eligibility import evaluate, parse_attempts
 from .protocol import (
     is_fraction,
     parse_body,
@@ -13,7 +15,17 @@ from .protocol import (
     parse_parts,
     parse_space,
     parse_usage_history,
+    parse_movement_history,
+    parse_repetition,
+    summarize_repetition,
 )
+
+
+def phone_clock(context: dict):
+    """The phone's clock (ms) when it sent the packet. Its take times come from the same clock, so time since
+    the last take does not depend on the phone and this computer agreeing on the time."""
+    value = context.get("clock")
+    return float(value) if type(value) in (int, float) and math.isfinite(value) and 0 < value <= 1e15 else None
 
 
 async def publish_observation(ws, state: dict, data: dict) -> bool:
@@ -33,7 +45,7 @@ async def publish_observation(ws, state: dict, data: dict) -> bool:
     cam = state["cam"] if state["cam"] and now - state["cam"]["at"] < 3 else None
     if cam:  # the room's webcam sees the dancer: its reading stands in for the phone camera's
         active, body = True, cam.get("body") or body
-        data = {**data, **{k: cam[k] for k in ("movement", "parts", "space") if k in cam}}
+        data = {**data, **{k: cam[k] for k in ("movement", "parts", "space", "movementHistory", "repetition") if k in cam}}
         explored, answering = cam.get("explored", []), cam["answering"]
     webcam = (
         cam is not None or data.get("source") == "webcam"
@@ -60,7 +72,46 @@ async def publish_observation(ws, state: dict, data: dict) -> bool:
             loop = None
     else:
         loop = None
+    rate = context.get("rate")
+    rate = float(rate) if type(rate) in (int, float) and math.isfinite(rate) and 0.5 <= rate <= 1.5 else None
+    windows = context.get("beatWindows")
+    if not isinstance(windows, list) or len(windows) > 4 or any(
+        not isinstance(w, dict) or not {"start", "end"} <= set(w) or set(w) - {"start", "end", "beats"}
+        or any(type(w[k]) not in (int, float) or not math.isfinite(w[k]) for k in ("start", "end"))
+        or not 0 <= w["start"] < w["end"] <= 86400
+        or ("beats" in w and (not isinstance(w["beats"], list) or len(w["beats"]) != 5
+            or any(type(v) not in (int, float) or not math.isfinite(v) for v in w["beats"])
+            or w["beats"][0] != w["start"] or w["beats"][-1] != w["end"]
+            or any(a >= b for a, b in zip(w["beats"], w["beats"][1:])))) for w in windows
+    ):
+        windows = []
     packet = {"cells": cells, "active": active, "calibrated": data.get("calibrated") is True}
+    if "timelineUsage" in context:
+        value = context.get("timelineUsage")
+        parsed = None
+        if isinstance(value, dict) and set(value) == {"clipCount", "sampleCount", "shares"}:
+            count, samples = value["clipCount"], value["sampleCount"]
+            shares = parse_usage_history(value["shares"])
+            if (type(count) is int and 1 <= count <= 1000 and type(samples) is int and 1 <= samples <= 1000000
+                    and shares and set(shares) <= {"arm_l", "arm_r", "leg_l", "leg_r"} and abs(sum(shares.values()) - 1) <= .02):
+                parsed = {"clipCount": count, "sampleCount": samples, "shares": shares}
+        packet["timelineUsage"] = parsed
+    if "latestTakeUsage" in context:
+        value = context.get("latestTakeUsage")
+        parsed = None
+        if isinstance(value, dict) and set(value) == {"createdAt", "sampleCount", "shares"}:
+            created, count = value["createdAt"], value["sampleCount"]
+            shares = parse_usage_history(value["shares"])
+            if (type(created) in (int, float) and math.isfinite(created) and 0 <= created <= 1e15
+                    and type(count) is int and 1 <= count <= 1000 and shares
+                    and set(shares) <= {"arm_l", "arm_r", "leg_l", "leg_r"} and abs(sum(shares.values()) - 1) <= .02):
+                parsed = {"createdAt": created, "sampleCount": count, "shares": shares}
+        packet["latestTakeUsage"] = parsed
+    if "projectRecordedUsage" in context:
+        project_recorded = parse_usage_history(context.get("projectRecordedUsage"))
+        if project_recorded and (set(project_recorded) != {"arm_l", "arm_r", "leg_l", "leg_r"} or abs(sum(project_recorded.values()) - 1) > .02):
+            project_recorded = None
+        packet["projectRecordedUsage"] = project_recorded
     if isinstance(data.get("missionTitle"), str) and 0 < len(data["missionTitle"]) <= 100:
         packet["missionTitle"] = data["missionTitle"]
     if body is not None:
@@ -72,16 +123,30 @@ async def publish_observation(ws, state: dict, data: dict) -> bool:
         checked = check(data.get(key)) if active else None
         if checked is not None:
             packet[key] = checked
+    history = parse_movement_history(data.get("movementHistory")) if active else None
+    if history is not None:
+        packet["movementHistory"] = history
+    repetition = parse_repetition(data.get("repetition")) if active else None
+    if repetition is not None:
+        packet["repetition"] = repetition
+    repeat_evidence = summarize_repetition(repetition)
+    if repeat_evidence is not None:
+        packet["repetitionSummary"] = repeat_evidence
+    if "interventionAttempts" in context:
+        attempts = parse_attempts(context.get("interventionAttempts"))
+        packet["interventionEligibility"] = evaluate(state.setdefault("eligibility_debug", {}), attempts=attempts,
+            recording=recording or bool(cam and cam.get("recording")), camera_fresh=bool(cam and active),
+            movement=movement, now=now, wall_ms=phone_clock(context), timeline_repetition=state.get("timeline_repetition"))
+        if attempts is None:
+            packet["interventionEligibility"]["attemptsStatus"] = "invalid"
     if recording:
         packet["recording"] = True
+    phone = {"position": pos, "playing": context.get("playing") is True, "recording": recording,
+             "rate": rate, "loop": loop, "beatWindows": windows}
     if state["camera"] is not None:  # the phone's music clock, for the webcam page's beat timing
         note = json.dumps(
             {
-                "phone": {
-                    "position": pos,
-                    "playing": context.get("playing") is True,
-                    "recording": recording,
-                }
+                "phone": phone
             }
         )
         await asyncio.gather(state["camera"].send_text(note), return_exceptions=True)
@@ -104,6 +169,7 @@ async def publish_observation(ws, state: dict, data: dict) -> bool:
             movement=movement,
             parts=packet.get("parts"),
             space=packet.get("space"),
+            repetition=repeat_evidence,
         ),
         now,
     )
@@ -111,6 +177,20 @@ async def publish_observation(ws, state: dict, data: dict) -> bool:
         packet["agent"] = agent
     previous_agent = json.loads(state["last"]).get("agent") if state["last"] else None
     state["last"] = json.dumps(packet, allow_nan=False)
+    # Send compact observed movement to the phone at most once per second. It is
+    # deliberately marked approximate: pose windows and the phone clock are not synchronized.
+    sample_at = state.get("analysis_sample_at", 0.0)
+    if cam and cam.get("recording") and recording and history and pos is not None and context.get("playing") is True and now - sample_at >= 1:
+        motion = history.get("motion", {})
+        speeds = motion.get("partSpeeds", {}) if isinstance(motion, dict) else {}
+        if isinstance(speeds, dict) and isinstance(motion.get("speed"), (int, float)):
+            state["analysis_sample_at"] = now
+            sample = {"type": "analysis_sample", "at": round(time.time() * 1000),
+                "position": pos, "recording": recording, "speed": motion["speed"],
+                "extent": motion.get("extent"), "parts": speeds, "alignment": "approximate"}
+            state["last_analysis_sample"] = sample
+            await ws.send_text(json.dumps(sample, allow_nan=False))
+    await publish_debug(state, context, phone, cam, now)
     if packet.get("agent") != previous_agent:
         await ws.send_text(state["last"])
     return True

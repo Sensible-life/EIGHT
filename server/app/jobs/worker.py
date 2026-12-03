@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import numpy as np
 from ..analysis import analyze
+from ..music_mood import analyze_mood
 from ..audio_io import load_audio, write_mp3
 from ..separation import SeparationConfig, make_separator, pick_device
 from ..config import DATA_DIR as DATA
@@ -34,9 +35,14 @@ def run_job(jid: str, src: Path, cfg: SeparationConfig) -> None:
         )
         sep_sec = time.time() - t0
 
-        update(jid, status="analyzing", stage="beat / 8 count / 구조 분석", progress=0.78)
+        update(jid, status="analyzing", stage="beat / 구조 / 음색 분석", progress=0.76)
         t0 = time.time()
         result = analyze(mix, stems, sep.samplerate, device=pick_device(cfg.device))
+        update(jid, status="analyzing", stage="곡 전체 및 구간 분위기 분석 · 첫 실행 시 모델 다운로드", progress=0.82)
+        result["mood"] = analyze_mood(
+            mix, sep.samplerate, result.get("sections", []),
+            progress=lambda f: update(jid, stage="곡 전체 및 구간 분위기 분석", progress=round(0.82 + 0.07 * f, 3)),
+        )
         result["separation"] = {**cfg.to_dict(), "device": sep.device, "seconds": round(sep_sec, 1)}
         result["analysisSeconds"] = round(time.time() - t0, 1)
         (d / "analysis.json").write_text(json.dumps(result, ensure_ascii=False))

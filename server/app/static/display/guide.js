@@ -24,7 +24,11 @@ export function createGuide({ getWords, onProposal, onEnabled }) {
     // The local generator's words are translated by target; any other generator's own words are shown as they are.
     const say =
       proposal && !ask
-        ? proposal.title === TEXT.en.suggest[proposal.target]
+        ? proposal.title === TEXT.en.repeated.arms
+          ? w.repeated.arms
+          : proposal.title === TEXT.en.repeated.legs
+            ? w.repeated.legs
+            : proposal.title === TEXT.en.suggest[proposal.target]
           ? w.suggest[proposal.target]
           : proposal.title
         : !proposal && agent
@@ -45,6 +49,11 @@ export function createGuide({ getWords, onProposal, onEnabled }) {
     if (proposal) {
       $('yes').textContent = ask ? w.yes : w.tryThis;
       $('no').textContent = ask ? w.notNow : w.skip;
+    }
+    if (proposal?.debug) {
+      // a debug notice (candidate-bubble.js), not a suggestion: nothing to try, only close
+      $('yes').classList.add('hidden');
+      $('no').textContent = w.close;
     }
   }
 

@@ -1,9 +1,8 @@
 import { Text } from '../../components/ui/text';
-import * as ImagePicker from 'expo-image-picker';
 import { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
-import { videoDuration } from '../../editor/videoDuration';
-import { deleteMedia, saveMedia } from '../../storage/media';
+import { deleteVideoMedia } from '../../editor/filmstrip';
+import { pickAndImportVideo } from './importVideo';
 import { useLibrary } from '../../state/LibraryProvider';
 import { C, fmtTime } from '../../theme';
 import { ActionButton } from '../../components/shared/ActionButton';
@@ -23,50 +22,19 @@ export default function ProjectVideos({ projectId }: { projectId: string }) {
   const active = videos.find((v) => v.id === selected);
   const importVideo = async () => {
     if (busy) return;
-    if ((data.extras?.motifs.length ?? 0) >= 1000) {
-      setMessage('The library has reached its 1,000 clip limit.');
-      return;
-    }
     setBusy(true);
     setMessage('');
-    let stored: string | undefined;
     try {
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['videos'],
-        quality: 1,
+      const id = await pickAndImportVideo({
+        projectId,
+        videoCount: data.extras?.motifs.length ?? 0,
+        server: data.projects.find((p) => p.id === projectId)?.server || data.server,
+        updateExtras,
       });
-      if (result.canceled) return;
-      const asset = result.assets[0];
-      const duration =
-        asset.duration && asset.duration > 0
-          ? asset.duration / 1000
-          : await videoDuration(asset.uri);
-      if (!Number.isFinite(duration) || duration < 0.1 || duration > 86400)
-        throw new Error('Video duration must be between 0.1 seconds and 24 hours.');
-      const suffix = /\.[a-zA-Z0-9]{2,5}$/.exec(asset.fileName ?? '')?.[0] ?? '.mp4';
-      stored = await saveMedia(asset.uri, suffix);
-      const video = stored,
-        id = `video-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      updateExtras((e) => ({
-        ...e,
-        motifs: [
-          {
-            id,
-            projectId,
-            name: asset.fileName?.replace(/\.[^.]+$/, '') || 'Imported video',
-            createdAt: Date.now(),
-            start: 0,
-            end: duration,
-            eightIndex: null,
-            video,
-          },
-          ...e.motifs,
-        ],
-      }));
+      if (!id) return;
       setSelected(id);
       setMessage('Video saved to this project.');
     } catch (error) {
-      if (stored) await deleteMedia(stored).catch(() => {});
       setMessage(displayMessage(error));
     } finally {
       setBusy(false);
@@ -84,8 +52,7 @@ export default function ProjectVideos({ projectId }: { projectId: string }) {
     const item = videos.find((v) => v.id === id);
     confirmAction('Delete video', 'This video will be removed from the project and device.', () => {
       updateExtras((e) => ({ ...e, motifs: e.motifs.filter((m) => m.id !== id) }));
-      if (item?.video)
-        void deleteMedia(item.video).catch((error) => setMessage(displayMessage(error)));
+      if (item) void deleteVideoMedia(item);
       if (selected === id) setSelected(null);
     });
   };

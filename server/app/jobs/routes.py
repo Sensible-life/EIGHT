@@ -126,7 +126,15 @@ def get_analysis(jid: str):
     p = DATA / jid / "analysis.json"
     if not p.exists():
         raise HTTPException(404, "analysis not ready")
-    return json.loads(p.read_text())
+    data = json.loads(p.read_text())
+    mood = data.get("mood")
+    if (isinstance(mood, dict) and mood.get("status") == "ready"
+            and mood.get("model") == "laion/larger_clap_music"
+            and mood.get("revision") == "a0b4534a14f58e20944452dff00a22a06ce629d1"):
+        # The locally tested checkpoint maps unrelated prompts to almost identical
+        # embeddings. Keep the saved file intact but never publish its guesses as fact.
+        data["mood"] = {**mood, "status": "unavailable", "error": "model_degenerate", "overall": None, "sections": []}
+    return data
 
 
 @router.delete("/jobs/{jid}")

@@ -14,11 +14,21 @@ export const TEXT = {
     notNow: 'Not now',
     tryThis: 'Try it',
     skip: 'Skip',
+    close: 'Close',
+    // debug only: the server's intervention-candidate check, said by the character
+    candidate: {
+      prefix: '[Debug] Intervention candidate ·',
+      sameSection: (n) => `same section ${n}×`,
+      sinceLastTake: (s) => `${s}s since the last take`,
+      still: (s) => `still for ${s}s`,
+      repeated: (n) => `similar move ${n}× on the timeline`,
+    },
     privacyWebcam:
       'Video and pose landmarks stay on this computer. Only movement words and numbers are shared on your local network.',
     privacyPhone:
       'Video and pose landmarks stay on your phone. Only movement aggregates are shared on your local network.',
     // what the character says: a suggestion by target, then the guide's short answers
+    repeated: { arms: 'You used a similar arm movement before. Try a different one.', legs: 'You used a similar leg movement before. Try a different one.' },
     suggest: {
       arm_l: 'How about trying to use your left arm?',
       arm_r: 'How about trying to use your right arm?',
@@ -101,6 +111,7 @@ export const TEXT = {
     },
   },
   ko: {
+    repeated: { arms: '이전에 비슷한 팔 동작을 사용했어요. 다른 동작을 시도해 볼까요?', legs: '이전에 비슷한 다리 동작을 사용했어요. 다른 동작을 시도해 볼까요?' },
     intervention: 'AI 개입 표시',
     anotherIdea: '다른 제안',
     why: '제안 이유 보기',
@@ -115,6 +126,14 @@ export const TEXT = {
     notNow: '다음에',
     tryThis: '해 볼게요',
     skip: '건너뛰기',
+    close: '닫기',
+    candidate: {
+      prefix: '[디버그] 개입 후보 ·',
+      sameSection: (n) => `같은 구간 ${n}회`,
+      sinceLastTake: (s) => `마지막 촬영 후 ${s}초`,
+      still: (s) => `${s}초째 움직임 없음`,
+      repeated: (n) => `타임라인 비슷한 동작 ${n}회`,
+    },
     privacyWebcam:
       '영상과 관절 좌표는 이 컴퓨터 밖으로 나가지 않아요. 움직임을 나타내는 말과 숫자만 같은 네트워크에 공유돼요.',
     privacyPhone:

@@ -1,0 +1,20 @@
+const fs = require('node:fs');
+const assert = require('node:assert/strict');
+(async () => {
+  const source = fs.readFileSync('../server/app/static/display/inspection-data.js','utf8');
+  const {musicPosition,beatAt,layerRows,repetitionRows}=await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+  assert.equal(musicPosition({position:4,playing:true,rate:.75},400),4.3);
+  assert.equal(musicPosition({position:4,playing:true,rate:1},1100),null,'stale clocks abstain');
+  assert.equal(musicPosition({position:4,playing:false,rate:1},4000),4,'paused clocks hold position');
+  assert.equal(musicPosition({position:4,playing:true,rate:1,loop:{start:2,end:4.2}},400),null,'unseen loop wrap abstains');
+  assert.equal(beatAt([{t:.3,count:1},{t:.8,count:2}],.7).count,1);
+  assert.equal(beatAt([{t:.3,count:1}],.1),null);
+  const p={master:1,mix:{bass:{volume:1,muted:false,solo:true},drums:{volume:1,muted:false,solo:false}},layerSeconds:{bass:10},layerSound:{activeSeconds:{bass:8}}};
+  const rows=layerRows(p,{rate:1,stems:{bass:[1],drums:[1]}},0,{bass:3});
+  assert.equal(rows[0].delta,5); assert.equal(rows[0].detected,true);
+  assert.equal(rows[1].detected,false,'solo gates other layers');
+  assert.equal(layerRows(p,null,0)[0].detected,null,'missing envelope is unknown');
+  p.mix.bass.muted=true; assert.equal(layerRows(p,{rate:1,stems:{bass:[1]}},0)[0].gain,0);
+  assert.equal(repetitionRows({threshold:.9,matches:[{part:'arm_l',similarity:.89}]})[0].passes,false);
+  console.log('PASS: inspection clocks, beat grid, silence/solo/mute and baseline deltas');
+})().catch(e=>{console.error(e);process.exitCode=1;});

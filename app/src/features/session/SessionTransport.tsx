@@ -2,12 +2,18 @@ import { useState } from 'react';
 import Slider from '@react-native-community/slider';
 import { Pressable, View } from 'react-native';
 import { Text } from '../../components/ui/text';
-import { C, fmtTime } from '../../theme';
+import { Icon } from '../../components/ui/icon';
+import { useWorkspaceScale, workspaceColors } from '../workspace/design';
+import { fmtTime } from '../../theme';
 import type { LoopRange } from '../../audio/StemPlayer';
 import { playerStyles as s } from './playerStyles';
 
 import type { CapturePhase } from './useSessionRecording';
 type Props = {
+  pointA: number | null;
+  onPointA: (time:number|null)=>void;
+  onRecord: ()=>void;
+  recordLabel: string;
   capturePhase: CapturePhase;
   recordElapsed: number;
   recordingVideo: boolean;
@@ -25,6 +31,7 @@ type Props = {
   onTogglePlay: () => Promise<void>;
 };
 export function SessionTransport({
+  pointA, onPointA: setPointA, onRecord, recordLabel,
   capturePhase,
   recordElapsed,
   recordingVideo,
@@ -41,10 +48,12 @@ export function SessionTransport({
   onSeek,
   onTogglePlay,
 }: Props) {
-  const [pointA, setPointA] = useState<number | null>(null);
+  const scale=useWorkspaceScale();
+  const C={...workspaceColors,accent:workspaceColors.purple,line:"#E7E7E7",cardHi:workspaceColors.pale};
+  const [ratesOpen,setRatesOpen]=useState(false);
   const [loopNotice, setLoopNotice] = useState('');
   return (
-    <View style={s.dock}>
+    <View style={[s.dock,{backgroundColor:"#FFF",paddingHorizontal:32*scale,paddingBottom:24*scale}]}>
       {capturePhase !== 'idle' && (
         <Text
           accessibilityLiveRegion="polite"
@@ -58,12 +67,11 @@ export function SessionTransport({
             ? `● REC · ${fmtTime(recordElapsed)} · Webcam`
             : capturePhase === 'starting'
               ? 'Preparing webcam…'
-              : capturePhase === 'processing'
-                ? 'Transferring video…'
-                : 'Recording ready to review'}
+              : 'Finishing the take…'}
         </Text>
       )}
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 6 }}>
+        <Text style={{flex:1,fontFamily:'Manrope-Regular',fontSize:16*scale}}>Loop</Text>
         <Pressable
           accessibilityRole="button"
           disabled={recordingVideo || transportBusy}
@@ -73,7 +81,7 @@ export function SessionTransport({
             setLoopNotice('');
           }}
         >
-          <Text style={s.resetText}>A {pointA === null ? '—' : fmtTime(pointA)}</Text>
+          <Text style={{color:C.accent}}>A {pointA === null ? '—' : fmtTime(pointA)}</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
@@ -89,7 +97,7 @@ export function SessionTransport({
             void onLoopChange(range).then(() => setLoopNotice(''));
           }}
         >
-          <Text style={s.resetText}>Set B</Text>
+          <Text style={{color:C.accent}}>B</Text>
         </Pressable>
         {loopRange && (
           <Text style={s.small}>
@@ -112,7 +120,7 @@ export function SessionTransport({
         )}
       </View>
       {!!loopNotice && <Text style={s.small}>{loopNotice}</Text>}
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+      {ratesOpen && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 }}>
         <Text style={s.time}>Speed</Text>
         {[0.5, 0.75, 1, 1.25, 1.5].map((rate) => (
           <Pressable
@@ -134,7 +142,7 @@ export function SessionTransport({
             </Text>
           </Pressable>
         ))}
-      </View>
+      </View>}
       <View style={s.timeRow}>
         <Text style={s.time}>{fmtTime(pos)}</Text>
         <Text style={s.time}>{fmtTime(duration)}</Text>
@@ -156,50 +164,15 @@ export function SessionTransport({
           void onSeek(time);
         }}
       />
-      <View style={s.transport}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={'Repeat track'}
-          accessibilityState={{ selected: !!loopRange }}
-          disabled={transportBusy || recordingVideo}
-          onPress={() => onLoopChange(loopRange ? null : { start: 0, end: duration })}
-          style={[s.sideButton, loopRange && s.repeatOn]}
-        >
-          <Text style={[s.sideText, loopRange && { color: C.accent }]}>↻</Text>
-          <Text style={s.transportHint}>{loopRange ? 'Repeating' : 'Repeat'}</Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={'Back 10 seconds'}
-          disabled={transportBusy || recordingVideo}
-          onPress={() => onSeek(pos - 10)}
-          style={s.sideButton}
-        >
-          <Text style={s.skip}>−10</Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={playing ? 'Pause' : 'Play'}
-          disabled={transportBusy || capturePhase === 'starting' || capturePhase === 'processing'}
-          style={[s.play, transportBusy && { opacity: 0.6 }]}
-          onPress={() => onTogglePlay()}
-        >
-          <Text style={s.playIcon}>{playing ? 'Ⅱ' : '▶'}</Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={'Forward 10 seconds'}
-          disabled={transportBusy || recordingVideo}
-          onPress={() => onSeek(pos + 10)}
-          style={s.sideButton}
-        >
-          <Text style={s.skip}>+10</Text>
-        </Pressable>
-        <View style={s.sideButton}>
-          <View style={[s.liveDot, playing && { backgroundColor: C.accent }]} />
-          <Text style={s.transportHint}>{playing ? 'Playing' : 'Ready'}</Text>
-        </View>
+      <View style={{flexDirection:'row',alignItems:'center',justifyContent:'center',gap:20*scale,paddingVertical:10*scale}}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back 5 seconds" disabled={transportBusy||recordingVideo} onPress={()=>void onSeek(Math.max(0,pos-5))} style={{padding:10}}><Icon name="play-back" color={C.accent} size={28*scale}/></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={playing?'Pause':'Play'} disabled={transportBusy || capturePhase==='starting' || capturePhase==='stopping'} onPress={()=>void onTogglePlay()} style={{padding:10}}><Icon name={playing?'pause':'play'} color={C.accent} size={34*scale}/></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Forward 5 seconds" disabled={transportBusy||recordingVideo} onPress={()=>void onSeek(Math.min(duration,pos+5))} style={{padding:10}}><Icon name="play-forward" color={C.accent} size={28*scale}/></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Playback speed" onPress={()=>setRatesOpen(v=>!v)} style={{backgroundColor:C.cardHi,borderRadius:16,padding:8}}><Text style={{color:C.accent,fontSize:12}}>{playbackRate}×</Text></Pressable>
       </View>
+      <Pressable accessibilityRole="button" disabled={transportBusy||capturePhase==='starting'||capturePhase==='stopping'} onPress={onRecord} style={{backgroundColor:capturePhase==='recording'?'#C63955':C.accent,borderRadius:16*scale,minHeight:56*scale,flexDirection:'row',gap:12,alignItems:'center',justifyContent:'center'}}>
+        <Icon name="videocam" color="#FFF" size={24}/><Text style={{fontFamily:'Manrope-SemiBold',fontSize:18*scale,color:'#FFF'}}>{recordLabel}</Text>
+      </Pressable>
     </View>
   );
 }

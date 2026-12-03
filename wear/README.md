@@ -75,3 +75,14 @@ cd ../../wear
 - `PulseTimeline.kt`: 루프·탐색·오프셋을 고려한 순수 진동 시각 계산
 
 폰↔워치의 경로와 JSON 필드, 슬라이더 범위 및 서명 설정은 유지한다. 리팩토링된 워치 코드는 **새 APK를 설치해야** 반영된다. `assembleDebug`가 갱신하는 파일은 `build/outputs/apk/debug/LayerLabWatch-debug.apk`이며, 기존 `LayerLabWatch-eas.apk`는 별도 서명 산출물이라 이 빌드만으로 갱신되지 않는다. EAS 서명을 사용하는 폰과 테스트할 때는 기존 서명 절차를 적용한다.
+
+## 워치 연습 화면
+
+Record 탭의 Record / Stop recording은 폰의 촬영 명령을 사용하며 `RECORDING`이 표시되면 촬영 중입니다. `READY TO RECORD`는 폰에서 명령을 받을 수 있다는 뜻이며, 웹캠 연결을 보증하지 않습니다. 웹캠이 연결되어 있어야 실제 촬영됩니다. 시작·종료 처리 중에는 중복 입력을 잠시 막습니다.
+
+Mixer 탭의 좌우 화살표로 Master, 각 레이어, Haptics 페이지를 선택합니다. 촬영 중에는 Mixer에서도 Record 탭에 REC가 표시됩니다. 슬라이더, −/+ 10%, M(음소거), S(솔로)를 지원하며 좁은 화면에서는 버튼 줄을 가로로 스크롤할 수 있습니다. 제안이 오면 선택한 페이지 위에 표시됩니다. 폰의 믹서 상태를 5초 동안 받지 못하면 제어가 비활성화됩니다.
+
+
+### Playback page (2026-12-01)
+
+In **Mixer**, the first page is **Playback**: play/pause, ±5 seconds, Set A / Set B and Clear loop. The phone must be in an open practice session. Record remains a separate tab. Recording locks seeking and loop editing; pause stops the active take. Update both the phone JavaScript and the watch APK for `controlsVersion: 3`. Commands carry the mixer session ID, so controls from an old session are discarded.

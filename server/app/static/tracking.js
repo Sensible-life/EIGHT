@@ -169,6 +169,416 @@ var OverheadAnswer = class {
   }
 };
 
+// src/tracking/movementHistory.ts
+var round = (n) => Math.round(n * 1e3) / 1e3;
+var PARTS = ["arm_l", "arm_r", "leg_l", "leg_r", "torso"];
+var MovementHistory = class {
+  constructor() {
+    __publicField(this, "samples", []);
+    __publicField(this, "events", []);
+    __publicField(this, "current", {});
+    __publicField(this, "candidate", {});
+    __publicField(this, "last", null);
+    __publicField(this, "bias", null);
+  }
+  resetContinuity() {
+    this.last = null;
+    this.current = {};
+    this.candidate = {};
+    this.bias = null;
+    this.events = [];
+  }
+  update(t, label2, usage) {
+    if (!label2 || !Number.isFinite(t)) {
+      this.resetContinuity();
+      return null;
+    }
+    if (this.last !== null && (t <= this.last || t - this.last > 1)) this.resetContinuity();
+    const prev = this.samples[this.samples.length - 1];
+    const s = usage?.tracking_ok ? usage.segments : null;
+    const upper = s ? s.arm_l + s.arm_r + s.torso : 0;
+    const lower = s ? s.leg_l + s.leg_r : 0;
+    const balance = upper + lower > 0 ? upper / (upper + lower) : null;
+    const acceleration = this.last !== null && prev && t > prev.t ? (label2.values.speed - prev.speed) / (t - prev.t) : null;
+    this.samples.push({ t, speed: label2.values.speed, extent: label2.values.reach, upper: balance });
+    this.samples = this.samples.filter((x) => t - x.t <= 120 && t >= x.t);
+    const side = balance === null || balance >= 0.4 && balance <= 0.6 ? null : balance > 0.6 ? "upper" : "lower";
+    if (!side) this.bias = null;
+    else if (this.bias?.side !== side) this.bias = { side, since: t };
+    for (const part of PARTS) {
+      const p = label2.parts[part], kind = p.kind;
+      if (!kind) {
+        delete this.current[part];
+        delete this.candidate[part];
+        continue;
+      }
+      const current = this.current[part];
+      if (current?.kind === kind) {
+        current.end = t;
+        delete this.candidate[part];
+        continue;
+      }
+      const candidate = this.candidate[part];
+      if (!candidate || candidate.kind !== kind) {
+        this.candidate[part] = { kind, since: t, size: p.size };
+        continue;
+      }
+      if (t - candidate.since < 0.8) continue;
+      const event = { part, kind, start: candidate.since, end: t, size: candidate.size };
+      this.events.push(event);
+      this.current[part] = event;
+      delete this.candidate[part];
+    }
+    this.events = this.events.filter((e) => t - e.end <= 120 && t >= e.end).slice(-48);
+    const recent = this.samples.filter((x) => t - x.t <= 30);
+    const prior = this.samples.filter((x) => t - x.t > 30);
+    const avg = (xs) => xs.length ? round(xs.reduce((a, b) => a + b, 0) / xs.length) : null;
+    const distribution = (items, key) => {
+      const values = items.map((x) => x[key]).sort((a, b) => a - b);
+      return values.length ? { mean: avg(values), min: round(values[0]), max: round(values[values.length - 1]), p50: round(values[Math.floor((values.length - 1) * 0.5)]), p90: round(values[Math.floor((values.length - 1) * 0.9)]) } : null;
+    };
+    const recentEvents = this.events.filter((e) => t - e.start <= 30);
+    const transitions = PARTS.flatMap((part) => {
+      const list = recentEvents.filter((e) => e.part === part);
+      return list.slice(1).map((event, i) => ({
+        part,
+        from: list[i].kind,
+        to: event.kind,
+        gap: round(Math.max(0, event.start - list[i].end)),
+        at: round(event.start)
+      }));
+    }).slice(-16);
+    const sequences = PARTS.map((part) => {
+      const moves = recentEvents.filter((e) => e.part === part), names = moves.map((e) => e.kind), n = names.length, last = moves[n - 1];
+      const previousSame = last ? moves.slice(0, -1).filter((e) => e.kind === last.kind) : [];
+      return {
+        part,
+        repeatedPair: n >= 4 && names[n - 1] === names[n - 3] && names[n - 2] === names[n - 4] ? names.slice(-2) : null,
+        observation: !last || previousSame.length === 0 ? "insufficient_or_unseen" : previousSame.some((e) => e.size !== null && last.size !== null && e.size !== last.size) ? "size_variation_candidate" : "seen"
+      };
+    });
+    this.last = t;
+    return {
+      version: 1,
+      clock: "webcam_monotonic_seconds",
+      observedAt: round(t),
+      balance: { definition: "arms_and_torso_vs_legs_head_excluded", upper: balance === null ? null : round(balance), lower: balance === null ? null : round(1 - balance), bias: side, biasDuration: this.bias ? round(t - this.bias.since) : 0, previousUpper: avg(prior.flatMap((x) => x.upper === null ? [] : [x.upper])) },
+      motion: { partSpeeds: label2.values.partSpeeds, speed: label2.values.speed, extent: label2.values.reach, travel: label2.values.travel, acceleration: acceleration === null ? null : round(acceleration), change: acceleration === null ? null : acceleration > 0.5 ? "accelerating_candidate" : acceleration < -0.5 ? "decelerating_candidate" : "stable_candidate", speedDistribution: distribution(recent, "speed"), extentDistribution: distribution(recent, "extent"), previousExtent: distribution(prior, "extent") },
+      transitions,
+      events: recentEvents.map((e) => ({ ...e, start: round(e.start), end: round(e.end), duration: round(e.end - e.start) })),
+      sequences,
+      note: "Heuristic candidates from overlapping 4-second labels; not verified movement identity."
+    };
+  }
+};
+
+// src/tracking/motionSimilarity.ts
+var MOTION_SIMILARITY_METHOD = "beat_aligned_kinematics_v4";
+var mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
+var rms = (xs) => Math.sqrt(mean(xs.map((x) => x * x)));
+var clamp = (x) => Math.max(0, Math.min(1, x));
+var round2 = (x) => Math.round(x * 1e3) / 1e3;
+var median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+var mirror = (xs) => xs.map((x, i) => i % 2 === 0 ? -x : x);
+var cache = /* @__PURE__ */ new WeakMap();
+function prepare(w) {
+  if (cache.has(w)) return cache.get(w);
+  let result = null;
+  if (w.points.length === 24 && w.initial.length === 4 && Number.isFinite(w.amplitude) && w.amplitude >= 0.12) {
+    const raw = w.points.map((p) => p.map((v, k) => w.initial[k] + v * w.amplitude));
+    if (raw.every((p) => p.length === 4 && p.every(Number.isFinite))) {
+      const lengths = raw.map((p) => Math.hypot(p[0], p[1]) + Math.hypot(p[2] - p[0], p[3] - p[1]));
+      const scale = median(lengths);
+      if (scale > 0.05) {
+        result = raw.map((p, i) => p.map((_, k) => mean(raw.slice(Math.max(0, i - 1), Math.min(24, i + 2)).map((row) => row[k])) / scale));
+        if (rms(result.flatMap((p) => p.map((v, k) => v - result[0][k]))) < 0.015) result = null;
+      }
+    }
+  }
+  cache.set(w, result);
+  return result;
+}
+function sampleMusic(w, i) {
+  return w.sampleMusic?.[i] ?? w.musicStart + (w.musicEnd - w.musicStart) * i / 23;
+}
+function motionWindowSimilarity(current, previous) {
+  if (current.part.slice(0, 3) !== previous.part.slice(0, 3)) return null;
+  const a = prepare(current), original = prepare(previous);
+  if (!a || !original) return null;
+  const mirrored = current.part !== previous.part, b = mirrored ? original.map(mirror) : original;
+  const angle = (x, y) => Math.acos(Math.max(-1, Math.min(
+    1,
+    x.reduce((s, v, k) => s + v * y[k], 0) / (Math.hypot(...x) * Math.hypot(...y) || 1)
+  )));
+  const poses = a.map((p, i) => {
+    const q = b[i];
+    const upper = angle(p.slice(0, 2), q.slice(0, 2));
+    const lower = angle([p[2] - p[0], p[3] - p[1]], [q[2] - q[0], q[3] - q[1]]);
+    const shape = Math.exp(-((upper * upper + lower * lower) / 2) / (0.65 * 0.65));
+    const location = Math.exp(-Math.pow(rms(p.map((v, k) => v - q[k])) / 0.35, 2));
+    return Math.sqrt(shape * location);
+  });
+  const velocities = (rows) => rows.map((p, i) => {
+    const lo = Math.max(0, i - 1), hi = Math.min(23, i + 1);
+    return p.map((_, k) => (rows[hi][k] - rows[lo][k]) / (hi - lo));
+  });
+  const va = velocities(a), vb = velocities(b);
+  const energy = va.map((v, i) => Math.max(rms(v), rms(vb[i])));
+  const motion = va.map((v, i) => {
+    const x = rms(v), y = rms(vb[i]);
+    if (Math.max(x, y) < 2e-3) return 1;
+    const direction = clamp(v.reduce((sum2, z, k) => sum2 + z * vb[i][k], 0) / (4 * x * y || 1));
+    return direction * Math.sqrt(Math.min(x, y) / Math.max(x, y));
+  });
+  const counts = Array.from({ length: 4 }, (_, q) => {
+    const indices = Array.from({ length: 6 }, (_2, j) => q * 6 + j);
+    const pose = mean(indices.map((i) => poses[i]));
+    const weight = indices.reduce((s, i) => s + energy[i], 0);
+    const move = weight > 0.012 ? indices.reduce((s, i) => s + energy[i] * motion[i], 0) / weight : 1;
+    const target = median(indices.map((i) => poses[i]));
+    const sample = indices.reduce((best, i) => Math.abs(poses[i] - target) < Math.abs(poses[best] - target) ? i : best, indices[0]);
+    return {
+      count: q + 1,
+      sample,
+      phase: round2(sample / 23 * 4),
+      pose: round2(pose),
+      framePose: round2(poses[sample]),
+      motion: round2(move),
+      score: round2(Math.pow(pose, 0.6) * Math.pow(move, 0.4)),
+      currentMusic: round2(sampleMusic(current, sample)),
+      previousMusic: round2(sampleMusic(previous, sample))
+    };
+  });
+  const average = mean(counts.map((c) => c.score));
+  const weakest = Math.min(...counts.map((c) => c.score));
+  const score = average * Math.sqrt(weakest);
+  return { score: clamp(score), mirrored, posture: 1 - mean(poses), counts };
+}
+
+// src/tracking/repetition.ts
+var PARTS2 = ["arm_l", "arm_r", "leg_l", "leg_r"];
+var JOINTS = { arm_l: [11, 13, 15], arm_r: [12, 14, 16], leg_l: [23, 25, 27], leg_r: [24, 26, 28] };
+var round3 = (x) => Math.round(x * 1e3) / 1e3;
+var boundaryTolerance = 0.12;
+var count = 24;
+var minMove = 0.12;
+var threshold = 0.5;
+var MAX_RECORDED_WINDOWS = 160;
+function repetitionRelation(score, amplitudeRatio) {
+  return score >= threshold ? amplitudeRatio < 0.75 || amplitudeRatio > 1.33 ? "variation_candidate" : "same_candidate" : "different";
+}
+function summarizeRepetition(matches) {
+  const summarize = (prefix) => {
+    const groups = /* @__PURE__ */ new Map();
+    for (const match of matches.filter((m) => m.part.startsWith(prefix))) {
+      const key = [match.previous.start, match.previous.end, match.current.start, match.current.end].join(":");
+      const group2 = groups.get(key) ?? [];
+      group2.push(match);
+      groups.set(key, group2);
+    }
+    const group = [...groups.values()].sort((a, b) => b.length - a.length || b[0].previous.end - a[0].previous.end)[0];
+    if (!group?.length) return null;
+    const mean4 = group.reduce((sum2, m) => sum2 + m.similarity, 0) / group.length;
+    return { meanSimilarity: round3(mean4), threshold, similar: mean4 >= threshold, parts: group.map((m) => m.part), mirroredParts: group.filter((m) => m.mirrored).map((m) => m.part), previous: group[0].previous, current: group[0].current };
+  };
+  const arms = summarize("arm_"), legs = summarize("leg_");
+  return arms || legs ? { arms, legs } : null;
+}
+var RepetitionTracker = class {
+  constructor() {
+    __publicField(this, "frames", []);
+    __publicField(this, "library", []);
+    // Every accepted window of the current take, for saving with the video (the live library is trimmed to 80).
+    __publicField(this, "recorded", []);
+    __publicField(this, "last", null);
+    __publicField(this, "boundary", null);
+    __publicField(this, "previousMusic", null);
+    __publicField(this, "status", "waiting_for_beat");
+    __publicField(this, "latest", []);
+    __publicField(this, "diagnostics", { steps: 0, gaps: {}, windows: [] });
+  }
+  reset() {
+    this.frames = [];
+    this.library = [];
+    this.recorded = [];
+    this.latest = [];
+    this.last = null;
+    this.boundary = null;
+    this.previousMusic = null;
+    this.status = "waiting_for_beat";
+    this.diagnostics = { steps: 0, gaps: {}, windows: [] };
+  }
+  gap(reason = "unknown") {
+    this.diagnostics.gaps[reason] = (this.diagnostics.gaps[reason] ?? 0) + 1;
+    this.frames = [];
+    this.latest = [];
+    this.boundary = null;
+    this.last = null;
+    this.previousMusic = null;
+    this.status = "waiting_for_beat";
+  }
+  step(t, pose, aspect, tracking, clock) {
+    this.diagnostics.steps++;
+    if (!tracking && pose || !clock.playing || clock.musicT === null || !Number.isFinite(clock.musicT) || !clock.beatWindows?.length || !Number.isFinite(t) || !(aspect > 0)) {
+      this.gap(!(aspect > 0) ? "invalid_aspect" : "invalid_clock_or_tracking");
+      return;
+    }
+    if (this.last !== null && (t <= this.last || t - this.last > 0.3)) this.gap("camera_time_gap");
+    const music = clock.musicT, rate = clock.rate ?? 1;
+    if (this.last !== null && this.previousMusic !== null && Math.abs(music - this.previousMusic - (t - this.last) * rate) > 0.2) this.gap("music_clock_gap");
+    if (this.previousMusic !== null && music <= this.previousMusic) return;
+    const interval = clock.beatWindows.find((w) => Number.isFinite(w.start) && Number.isFinite(w.end) && music >= w.start && music < w.end);
+    if (!interval) {
+      this.gap("outside_beat_window");
+      return;
+    }
+    const points = {};
+    const p = pose?.image ?? [], v = pose?.visibility ?? [];
+    const visible = (i) => !!p[i] && (v[i] ?? 0) >= 0.6 && Number.isFinite(p[i][0]) && Number.isFinite(p[i][1]) && p[i][0] >= 0 && p[i][0] <= 1 && p[i][1] >= 0 && p[i][1] <= 1;
+    const distance = (a, b) => Math.hypot((p[a][0] - p[b][0]) * aspect, p[a][1] - p[b][1]);
+    const scales = {
+      arm: visible(11) && visible(12) ? distance(11, 12) : 0,
+      leg: visible(23) && visible(24) ? distance(23, 24) : 0
+    };
+    const torso = visible(11) && visible(12) && visible(23) && visible(24) ? Math.hypot((p[11][0] + p[12][0] - (p[23][0] + p[24][0])) * aspect / 2, (p[11][1] + p[12][1] - (p[23][1] + p[24][1])) / 2) : null;
+    for (const part of PARTS2) {
+      const [root, mid2, end2] = JOINTS[part];
+      const scale = part.startsWith("arm") ? scales.arm : scales.leg;
+      if ([root, mid2, end2].some((i) => !visible(i)) || scale < 0.03 || torso !== null && torso >= 0.03 && scale / torso < 0.2) {
+        this.latest = this.latest.filter((x) => x.part !== part);
+        continue;
+      }
+      points[part] = [
+        (p[mid2][0] - p[root][0]) * aspect / scale,
+        (p[mid2][1] - p[root][1]) / scale,
+        (p[end2][0] - p[root][0]) * aspect / scale,
+        (p[end2][1] - p[root][1]) / scale
+      ];
+    }
+    this.last = t;
+    this.previousMusic = music;
+    const frame = { t, music, points };
+    if (!this.boundary) {
+      if (music - interval.start > boundaryTolerance) return;
+      this.boundary = interval;
+      this.frames = [frame];
+      this.status = "collecting";
+      return;
+    }
+    if (this.boundary.start === interval.start && this.boundary.end === interval.end) {
+      this.frames.push(frame);
+      return;
+    }
+    const completed = this.boundary;
+    const lastFrame = this.frames[this.frames.length - 1];
+    if (Math.abs(completed.end - interval.start) > 0.01 || !lastFrame || completed.end - lastFrame.music > boundaryTolerance || music - interval.start > boundaryTolerance) {
+      this.gap("incomplete_boundary");
+      return;
+    }
+    this.frames.push(frame);
+    const start = this.cameraAt(completed.start), end = this.cameraAt(completed.end);
+    for (const part of PARTS2) {
+      const segment = this.makeWindow(part, start, end, completed);
+      if (!segment) {
+        this.latest = this.latest.filter((x) => x.part !== part);
+        continue;
+      }
+      let best = null;
+      for (const old of this.library) {
+        if (old.end > start + 1e-3) continue;
+        const scored = motionWindowSimilarity(segment, old);
+        if (!scored) continue;
+        if (!best || scored.score > best.score) best = { window: old, score: scored.score, mirror: scored.mirrored, posture: scored.posture, counts: scored.counts };
+      }
+      this.latest = this.latest.filter((x) => x.part !== part);
+      if (best) {
+        const amplitudeRatio = segment.amplitude / best.window.amplitude;
+        const durationRatio = (end - start) / (best.window.end - best.window.start);
+        this.latest.push({
+          part,
+          similarity: round3(best.score),
+          mirrored: best.mirror,
+          relation: repetitionRelation(best.score, amplitudeRatio),
+          current: { start: round3(start), end: round3(end), musicStart: completed.start, musicEnd: completed.end },
+          previous: { start: round3(best.window.start), end: round3(best.window.end), musicStart: best.window.musicStart, musicEnd: best.window.musicEnd },
+          amplitudeRatio: round3(amplitudeRatio),
+          durationRatio: round3(durationRatio),
+          postureDistance: round3(best.posture),
+          counts: best.counts
+        });
+      }
+      this.library.push(segment);
+      if (this.recorded.length < MAX_RECORDED_WINDOWS) this.recorded.push(segment);
+    }
+    this.library = this.library.filter((x) => end - x.end <= 120).slice(-80);
+    this.frames = [lastFrame, frame];
+    this.boundary = interval;
+    this.status = "ready";
+  }
+  cameraAt(music) {
+    const frames = this.frames;
+    for (let i = 1; i < frames.length; i++) if (frames[i].music >= music) {
+      const a = frames[i - 1], b = frames[i], u = Math.max(0, Math.min(1, (music - a.music) / (b.music - a.music)));
+      return a.t + (b.t - a.t) * u;
+    }
+    return frames[frames.length - 1].t;
+  }
+  makeWindow(part, start, end, interval) {
+    const visible = this.frames.filter((f) => !!f.points[part]);
+    const record = (reason, extra = {}) => {
+      this.diagnostics.windows.push({ part, start: interval.start, end: interval.end, reason, visible: visible.length, frames: this.frames.length, ...extra });
+      if (this.diagnostics.windows.length > 40) this.diagnostics.windows.shift();
+    };
+    if (visible.length < 8) {
+      record("too_few_visible_frames");
+      return null;
+    }
+    if (visible.length / this.frames.length < 0.85) {
+      record("insufficient_visible_fraction");
+      return null;
+    }
+    if (visible[0].music - interval.start > boundaryTolerance || interval.end - visible[visible.length - 1].music > boundaryTolerance) {
+      record("missing_boundary_visibility");
+      return null;
+    }
+    const maxGap = Math.max(0, ...visible.slice(1).map((f, i) => f.t - visible[i].t));
+    if (maxGap > 0.25) {
+      record("visibility_gap", { maxGap: round3(maxGap) });
+      return null;
+    }
+    const points = [], sampleMusic2 = [], sampleCamera = [];
+    let j = 0;
+    for (let i = 0; i < count; i++) {
+      const phase = i / (count - 1) * 4, beat2 = Math.min(3, Math.floor(phase));
+      const grid = interval.beats ?? Array.from({ length: 5 }, (_, k) => interval.start + (interval.end - interval.start) * k / 4);
+      const t = grid[beat2] + (grid[beat2 + 1] - grid[beat2]) * (phase - beat2);
+      sampleMusic2.push(t);
+      sampleCamera.push(this.cameraAt(t));
+      while (j + 1 < visible.length - 1 && visible[j + 1].music < t) j++;
+      const a = visible[j], b = visible[j + 1], factor = Math.max(0, Math.min(1, (t - a.music) / (b.music - a.music)));
+      points.push(a.points[part].map((v, k) => v + (b.points[part][k] - v) * factor));
+    }
+    const first = points[0], displacement = points.map((row) => row.map((v, i) => v - first[i]));
+    const amplitude = Math.max(...displacement.map((row) => Math.sqrt(row.reduce((a, b) => a + b * b, 0) / row.length)));
+    if (amplitude < minMove) {
+      record("movement_too_small", { amplitude: round3(amplitude) });
+      return null;
+    }
+    record("accepted", { amplitude: round3(amplitude) });
+    return { part, start, end, musicStart: interval.start, musicEnd: interval.end, sampleMusic: sampleMusic2, sampleCamera, amplitude, initial: first, points: displacement.map((row) => row.map((v) => v / amplitude)) };
+  }
+  snapshot() {
+    return { version: 4, method: MOTION_SIMILARITY_METHOD, threshold, windowCounts: 4, status: this.status, matches: this.latest };
+  }
+  /** Copies of this take's windows, rounded so a long take fits one WebSocket message. */
+  recordedWindows() {
+    return this.recorded.map((w) => ({ ...w, start: round3(w.start), end: round3(w.end), musicStart: round3(w.musicStart), musicEnd: round3(w.musicEnd), amplitude: Math.max(1e-3, round3(w.amplitude)), initial: w.initial.map(round3), sampleMusic: w.sampleMusic?.map(round3), sampleCamera: w.sampleCamera?.map(round3), points: w.points.map((p) => p.map(round3)) }));
+  }
+  debugSnapshot() {
+    return { steps: this.diagnostics.steps, gaps: { ...this.diagnostics.gaps }, windows: this.diagnostics.windows.map((w) => ({ ...w })), librarySize: this.library.length, activeFrames: this.frames.length, boundary: this.boundary ? { ...this.boundary } : null, minimumMovement: minMove, visibilityThreshold: 0.6, minimumVisibleFraction: 0.85, maxInterpolationGapSeconds: 0.25, normalization: { arms: "shoulder_width", legs: "hip_width" } };
+  }
+};
+
 // src/tracking/labels.ts
 var LIMBS = [
   { name: "arm_l", root: 11, mid: 13, end: 15 },
@@ -177,11 +587,11 @@ var LIMBS = [
   { name: "leg_r", root: 24, mid: 26, end: 28 }
 ];
 var TRUNK = [11, 12, 23, 24];
-var JOINTS = [0, ...TRUNK, 13, 14, 15, 16, 25, 26, 27, 28];
+var JOINTS2 = [0, ...TRUNK, 13, 14, 15, 16, 25, 26, 27, 28];
 var UNKNOWN = { kind: null, speed: null, size: null, texture: null, toward: null, timing: null };
 var sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
 var len = (v) => Math.sqrt(v[0] * v[0] + v[1] * v[1]);
-var mean = (a) => a.reduce((n, x) => n + x, 0) / (a.length || 1);
+var mean2 = (a) => a.reduce((n, x) => n + x, 0) / (a.length || 1);
 var r2 = (x) => Math.round(100 * x) / 100;
 var known = (a) => a.filter((x) => x !== null);
 var box = (pts) => {
@@ -203,7 +613,7 @@ var winding = (path) => {
   }
   return { turn, lo, hi };
 };
-var median = (a) => {
+var median2 = (a) => {
   if (!a.length) return 0;
   const b = [...a].sort((x, y) => x - y), k = b.length >> 1;
   return b.length % 2 ? b[k] : (b[k - 1] + b[k]) / 2;
@@ -226,7 +636,7 @@ var limbSpeeds = (s, L, span) => {
 };
 var settle = (pts, n) => pts.map((_, i) => {
   const w = pts.slice(Math.max(0, i - n + 1), i + 1);
-  return [mean(w.map((p) => p[0])), mean(w.map((p) => p[1]))];
+  return [mean2(w.map((p) => p[0])), mean2(w.map((p) => p[1]))];
 });
 var inRoom = (j, scale) => (q) => {
   const r = q.rel.get(j);
@@ -267,9 +677,9 @@ var MovementLabeler = class {
     const prev = this.samples[this.samples.length - 1], a = prev ? c.smooth : 1;
     const ease2 = (now, was) => was ? [was[0] + a * (now[0] - was[0]), was[1] + a * (now[1] - was[1])] : now;
     const rel = /* @__PURE__ */ new Map();
-    for (const j of JOINTS) if (seen(j)) rel.set(j, ease2([(at(j)[0] - hipRaw[0]) / T, (at(j)[1] - hipRaw[1]) / T], prev?.rel.get(j)));
+    for (const j of JOINTS2) if (seen(j)) rel.set(j, ease2([(at(j)[0] - hipRaw[0]) / T, (at(j)[1] - hipRaw[1]) / T], prev?.rel.get(j)));
     const feet = seen(27) && seen(28) ? ease2(mid2(at(27), at(28)), prev?.feet) : null;
-    this.samples.push({ t, music: f.musicT ?? null, beat: f.beatS ?? null, T: prev ? prev.T + a * (T - prev.T) : T, hip: ease2(hipRaw, prev?.hip), feet, rel });
+    this.samples.push({ t, music: f.musicT ?? null, beat: f.beatS ?? null, beatTimes: f.beatTimes ?? null, T: prev ? prev.T + a * (T - prev.T) : T, hip: ease2(hipRaw, prev?.hip), feet, rel });
     while (t - this.samples[0].t > c.window_s) this.samples.shift();
     if (!this.home) this.calibrate();
     if (!this.home) return;
@@ -295,12 +705,12 @@ var MovementLabeler = class {
   calibrate() {
     const c = this.cfg, s = this.samples, last = s[s.length - 1], w = s.filter((q) => last.t - q.t <= c.calibrate_s);
     if (last.t - s[0].t < c.calibrate_s || w.some((q) => !q.feet)) return;
-    const T = mean(w.map((q) => q.T));
+    const T = mean2(w.map((q) => q.T));
     const n = Math.max(1, Math.round(0.2 * (w.length - 1) / Math.max(1e-6, w[w.length - 1].t - w[0].t)));
     const moved = Math.max(box(settle(w.map((q) => q.hip), n)).d / T, ...[15, 16, 27, 28].map((j) => box(settle(w.map((q) => q.rel.get(j)).filter((p) => !!p), n)).d));
     if (moved > c.calibrate_move) return;
-    const hip = [mean(w.map((q) => q.hip[0])), mean(w.map((q) => q.hip[1]))], feet = [mean(w.map((q) => q.feet[0])), mean(w.map((q) => q.feet[1]))];
-    const floor = (v) => Math.min(c.noise.max, c.noise.multiplier * median(known(v)));
+    const hip = [mean2(w.map((q) => q.hip[0])), mean2(w.map((q) => q.hip[1]))], feet = [mean2(w.map((q) => q.feet[0])), mean2(w.map((q) => q.feet[1]))];
+    const floor = (v) => Math.min(c.noise.max, c.noise.multiplier * median2(known(v)));
     const noise = {
       torso: floor(speedsOf(w, (q) => [q.hip[0] / T, q.hip[1] / T], c.speed_span)),
       head: floor(speedsOf(w, (q) => q.rel.get(0), c.speed_span)),
@@ -313,7 +723,7 @@ var MovementLabeler = class {
   }
   /** Speed, size, texture and timing of one speed series (torso lengths / s per step; null = not seen) and its path extent. */
   describe(v, extent) {
-    const c = this.cfg, s = this.samples, vals = known(v), m = mean(vals);
+    const c = this.cfg, s = this.samples, vals = known(v), m = mean2(vals);
     const speed = m < c.speed.still ? "still" : m < c.speed.slow ? "slow" : m < c.speed.fast ? "medium" : "fast";
     const size = extent < c.size.small ? "small" : extent < c.size.large ? "medium" : "large";
     if (speed === "still") return { speed, size, texture: null, timing: null, mean: m };
@@ -323,8 +733,9 @@ var MovementLabeler = class {
       if (p === null || x === null || n === null) continue;
       if (x < m || x < p || x <= n || q.music === null || !(q.beat !== null && q.beat > 0)) continue;
       const phase = (q.music / q.beat % 1 + 1) % 1;
+      const distance = q.beatTimes?.length ? Math.min(...q.beatTimes.map((t) => Math.abs(q.music - t))) / q.beat : Math.min(phase, 1 - phase);
       peaks++;
-      if (Math.min(phase, 1 - phase) <= c.beat_near) on++;
+      if (distance <= c.beat_near) on++;
     }
     const timing = peaks < 3 ? null : on / peaks >= 0.6 ? "on beat" : on / peaks <= 0.3 ? "off beat" : "mixed";
     return { speed, size, texture: Math.max(...vals) / m >= c.sharp ? "sharp" : "smooth", timing, mean: m };
@@ -345,12 +756,12 @@ var MovementLabeler = class {
       const v = speed(P, i), p = P[i];
       return !!p && v !== null && v < c.plant_speed + jitter && floor - p[1] <= c.lift / 2;
     };
-    let count = 0, lift = 0, spot = null, away = null;
+    let count2 = 0, lift = 0, spot = null, away = null;
     for (let i = 1; i < s.length; i++) {
       const p = F[i];
       if (p) lift = Math.max(lift, floor - p[1]);
       if (planted(F, i) && p) {
-        if (away && spot && (away.top >= c.lift || Math.abs(p[0] - spot[0]) >= c.move) && away.otherDown >= 0.8 * away.n) count++;
+        if (away && spot && (away.top >= c.lift || Math.abs(p[0] - spot[0]) >= c.move) && away.otherDown >= 0.8 * away.n) count2++;
         away = null;
         spot = p;
       } else if (spot) {
@@ -360,13 +771,13 @@ var MovementLabeler = class {
         if (planted(O, i)) away.otherDown++;
       }
     }
-    return { count, lift, speeds: lessNoise(vF, jitter), extent: box(F.filter((x) => x !== null)).d };
+    return { count: count2, lift, speeds: lessNoise(vF, jitter), extent: box(F.filter((x) => x !== null)).d };
   }
   /** Everything about the current window; null until it holds about a second of frames. */
   label() {
     const s = this.samples, c = this.cfg;
     if (s.length < 8 || s[s.length - 1].t - s[0].t < 1) return null;
-    const scale = this.home?.T ?? mean(s.map((q) => q.T));
+    const scale = this.home?.T ?? mean2(s.map((q) => q.T));
     const noise = this.home?.noise;
     const seenEnough = (v) => v.length > 0 && known(v).length / v.length >= c.min_seen;
     const out = (d) => ({ kind: null, speed: d.speed, size: d.size, texture: d.texture, toward: null, timing: d.timing });
@@ -444,13 +855,13 @@ var MovementLabeler = class {
     series.push(vHip);
     if (seenEnough(vHead)) {
       series.push(vHead);
-      means.head = mean(known(vHead));
+      means.head = mean2(known(vHead));
     }
-    const names = Object.keys(means), all = mean(names.map((n) => means[n]));
+    const names = Object.keys(means), all = mean2(names.map((n) => means[n]));
     const reach = Math.max(hipBox.d, ...knownLimbs.map((L) => box(s.map((q) => q.rel.get(L.end)).filter((p) => !!p)).d));
     const whole = this.describe(vHip.map((_, i) => {
       const xs = known(series.map((v) => v[i]));
-      return xs.length ? mean(xs) : null;
+      return xs.length ? mean2(xs) : null;
     }), reach);
     const dx = hips[hips.length - 1][0] - hips[0][0], dy = hips[hips.length - 1][1] - hips[0][1];
     const direction = Math.abs(dx) >= c.travel && Math.abs(dx) >= Math.abs(dy) ? dx > 0 ? "left" : "right" : Math.abs(dy) >= c.travel ? dy > 0 ? "down" : "up" : hipBox.w >= c.travel && hipBox.w >= hipBox.h ? "side to side" : hipBox.h >= c.travel ? "up-down" : "in place";
@@ -462,7 +873,7 @@ var MovementLabeler = class {
       texture: whole.texture,
       lead: whole.speed === "still" ? null : means[top] / (all * names.length) >= c.lead_share ? top : "whole body",
       timing: whole.timing,
-      values: { speed: r2(all), reach: r2(reach), travel: [r2(dx), r2(dy)] },
+      values: { speed: r2(all), reach: r2(reach), travel: [r2(dx), r2(dy)], partSpeeds: Object.fromEntries(Object.entries(means).filter(([name]) => name !== "head").map(([name, value]) => [name, r2(value)])) },
       parts,
       space
     };
@@ -475,8 +886,8 @@ var sub2 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 var midpoint = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
 var dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 var norm = (a) => Math.sqrt(dot(a, a));
-var mean2 = (xs) => xs.reduce((s, x) => s + x, 0) / xs.length;
-function median2(xs) {
+var mean3 = (xs) => xs.reduce((s, x) => s + x, 0) / xs.length;
+function median3(xs) {
   const s = [...xs].sort((a, b) => a - b), m = s.length >> 1;
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
@@ -684,11 +1095,11 @@ var MoveDetector = class {
       }
       const legs = this.samples.map((s) => s.leg).filter((v) => v !== null);
       this.base = {
-        torso: median2(this.samples.map((s) => s.torso)),
-        shoulders: median2(this.samples.map((s) => s.shoulders)),
-        hipX: median2(this.samples.map((s) => s.hipX)),
-        hipY: median2(this.samples.map((s) => s.hipY)),
-        leg: legs.length ? median2(legs) : null
+        torso: median3(this.samples.map((s) => s.torso)),
+        shoulders: median3(this.samples.map((s) => s.shoulders)),
+        hipX: median3(this.samples.map((s) => s.hipX)),
+        hipY: median3(this.samples.map((s) => s.hipY)),
+        leg: legs.length ? median3(legs) : null
       };
     }
     if (!counting) return this.forget();
@@ -1090,7 +1501,7 @@ var FeedbackEngine = class {
 };
 
 // src/tracking/features.ts
-var visibleMask = (pose, threshold) => pose.visibility.map((v) => v >= threshold);
+var visibleMask = (pose, threshold2) => pose.visibility.map((v) => v >= threshold2);
 var hipCenter = (lm) => midpoint(lm[L_HIP], lm[R_HIP]);
 var shoulderCenter = (lm) => midpoint(lm[L_SHOULDER], lm[R_SHOULDER]);
 var torsoLength = (lm) => norm(sub2(shoulderCenter(lm), hipCenter(lm)));
@@ -1117,8 +1528,8 @@ function segmentActivity(prevNorm, currNorm, prevAngles, currAngles, dtS, visibl
     const vis = SEGMENTS[seg].filter((i) => visible[i]);
     observed[seg] = vis.length > 0;
     if (!vis.length) continue;
-    let score = wSpeed * mean2(vis.map((i) => speed[i]));
-    if (angSpeed[seg].length) score += wAngle * mean2(angSpeed[seg]);
+    let score = wSpeed * mean3(vis.map((i) => speed[i]));
+    if (angSpeed[seg].length) score += wAngle * mean3(angSpeed[seg]);
     if (useFloor) score -= noiseFloor?.[seg] ?? 0;
     scores[seg] = Math.max(score, 0);
   }
@@ -1132,7 +1543,7 @@ function legGeometry(image, visible) {
   const torso = torsoLength(xy);
   if (torso < EPS) return null;
   const hipY = hipCenter(xy)[1];
-  return [hipY, (mean2(ankles.map((i) => xy[i][1])) - hipY) / torso, torso];
+  return [hipY, (mean3(ankles.map((i) => xy[i][1])) - hipY) / torso, torso];
 }
 function level(image, visible, ref, th) {
   const geo = legGeometry(image, visible);
@@ -1178,10 +1589,10 @@ var Calibrator = class {
   result() {
     const noiseFloor = bySegment((s) => {
       const v = this.raw[s];
-      return Math.min(v.length ? this.o.noiseFloorMultiplier * median2(v) : 0, this.o.maxNoiseFloor);
+      return Math.min(v.length ? this.o.noiseFloorMultiplier * median3(v) : 0, this.o.maxNoiseFloor);
     });
-    const levelRef = this.geo.length ? { hipY: median2(this.geo.map((g) => g[0])), legRatio: median2(this.geo.map((g) => g[1])), torsoImg: median2(this.geo.map((g) => g[2])) } : null;
-    return { noiseFloor, torsoLength: this.torso.length ? median2(this.torso) : 0, levelRef };
+    const levelRef = this.geo.length ? { hipY: median3(this.geo.map((g) => g[0])), legRatio: median3(this.geo.map((g) => g[1])), torsoImg: median3(this.geo.map((g) => g[2])) } : null;
+    return { noiseFloor, torsoLength: this.torso.length ? median3(this.torso) : 0, levelRef };
   }
 };
 
@@ -1929,6 +2340,29 @@ var TARGET_POSE = {
 var DANCE = both(reachRight, circleLeft);
 var demoFigure = (cue, t) => figure(cue === "still" ? null : cue === "dance" ? DANCE : cue === "yes" ? overheadO : TARGET_POSE[cue], t);
 
+// src/tracking/compareWindows.ts
+function compareRecordedWindows(current, previous) {
+  return current.flatMap((w) => {
+    const candidates = previous.map((old2) => ({ old: old2, match: motionWindowSimilarity(w, old2) })).filter((x) => x.match !== null).sort((a, b) => b.match.score - a.match.score);
+    const best = candidates[0];
+    if (!best?.match) return [];
+    const { old, match } = best;
+    const amplitudeRatio = w.amplitude / old.amplitude;
+    return [{
+      part: w.part,
+      similarity: match.score,
+      mirrored: match.mirrored,
+      relation: repetitionRelation(match.score, amplitudeRatio),
+      current: { start: w.start, end: w.end, musicStart: w.musicStart, musicEnd: w.musicEnd },
+      previous: { start: old.start, end: old.end, musicStart: old.musicStart, musicEnd: old.musicEnd },
+      amplitudeRatio,
+      durationRatio: (w.end - w.start) / (old.end - old.start),
+      postureDistance: match.posture,
+      counts: match.counts
+    }];
+  });
+}
+
 // src/tracking/display.ts
 function buildPacket(i, cfg) {
   const p = { active: i.active, calibrated: false, cells: i.cells, source: i.source };
@@ -1956,6 +2390,8 @@ var _DisplayTracker = class _DisplayTracker {
     __publicField(this, "labeler");
     __publicField(this, "answer");
     __publicField(this, "heat");
+    __publicField(this, "history");
+    __publicField(this, "repetition");
     __publicField(this, "usage", {});
     __publicField(this, "status", null);
     __publicField(this, "pose", null);
@@ -1973,11 +2409,23 @@ var _DisplayTracker = class _DisplayTracker {
     this.labeler = new MovementLabeler(this.cfg.labels);
     this.answer = new OverheadAnswer(this.cfg.answer);
     this.heat = new ImageHeatmap();
+    this.history = new MovementHistory();
+    this.repetition = new RepetitionTracker();
     this.usage = {};
     this.status = null;
     this.pose = null;
     this.lastTMs = null;
     this.reading = null;
+  }
+  /** Start a new take's motion windows without recalibrating the live camera. */
+  resetMovement() {
+    this.labeler = new MovementLabeler(this.cfg.labels);
+    this.history = new MovementHistory();
+    this.repetition = new RepetitionTracker();
+    this.reading = null;
+  }
+  recordedWindows() {
+    return this.repetition.recordedWindows();
   }
   step(e, ctx) {
     if (this.lastTMs !== null && e.tMs < this.lastTMs) this.reset();
@@ -1985,15 +2433,19 @@ var _DisplayTracker = class _DisplayTracker {
     const pose = poseFromEvent(e);
     if (!pose) this.pose = null;
     this.session.step(e.tMs, pose, e.aspect, { playing: ctx.playing, musicT: ctx.musicT });
-    if (pose) this.labeler.add({ tMs: e.tMs, image: pose.image.map((p) => [p[0], p[1]]), visibility: pose.visibility, aspect: e.aspect, musicT: ctx.musicT, beatS: ctx.beatS });
+    if (pose) this.labeler.add({ tMs: e.tMs, image: pose.image.map((p) => [p[0], p[1]]), visibility: pose.visibility, aspect: e.aspect, musicT: ctx.musicT, beatS: ctx.beatS, beatTimes: ctx.beatTimes });
     const answer = this.answer.update(pose, e.aspect, ctx.asking, e.tMs);
     const active = pose !== null && this.session.pipeline.tracker.state === "tracking";
+    this.repetition.step(e.tMs / 1e3, pose, e.aspect, active, ctx);
     const cells = this.heat.update(this.pose, active, e.tMs);
     const r = this.reading;
     if (!r || r.active !== active || e.tMs - r.atMs >= _DisplayTracker.READ_MS) {
       const label3 = active ? this.labeler.label() : null;
       const zones30 = this.labeler.zoneShares(this.cfg.aggregate.windows.recent_s), zones8 = this.labeler.zoneShares(this.cfg.aggregate.windows["8count_s"]);
       const packet2 = buildPacket({ source: "webcam", active, cells, label: label3, usage: this.usage, zones30, zones8, answering: answer.progress > 0 }, this.cfg);
+      const history = this.history.update(e.tMs / 1e3, label3, this.usage.recent);
+      if (history) packet2.movementHistory = history;
+      if (active) packet2.repetition = this.repetition.snapshot();
       this.reading = { atMs: e.tMs, active, packet: packet2, label: label3, lacking: active ? lackingTargets(this.usage.recent, zones30, this.cfg) : [] };
     }
     const { packet, label: label2, lacking } = this.reading;
@@ -2014,12 +2466,16 @@ export {
   DisplayTracker,
   FIGURE_ASPECT,
   MOVES,
+  RepetitionTracker,
   SKELETON_EDGES,
   TARGET_ORDER,
   buildPacket,
+  compareRecordedWindows,
   demoFigure,
   figureEvent,
   moveFigure,
+  poseFromEvent,
   readMove,
+  summarizeRepetition,
   webPoseEvent
 };

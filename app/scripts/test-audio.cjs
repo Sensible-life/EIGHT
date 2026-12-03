@@ -4,6 +4,8 @@ const vm = require('node:vm');
 const ts = require('typescript');
 const contexts = [];
 let decode;
+let nativeMixer = null;
+const transportTimers = new Set();
 class Param { value = 1; cancelScheduledValues() {} setTargetAtTime(v) { this.value = v; } }
 class Gain { gain = new Param(); connect() {} }
 class Source { playbackRate = new Param(); getLatency() { return 0; } connect(g) { this.gain = g; } start(time, offset) { this.startTime = time; this.offset = offset; } stop() { this.stopped = true; } disconnect() {} }
@@ -21,7 +23,7 @@ const audioApi = { AudioContext: Context, AudioManager: { setAudioSessionOptions
 function load(path) {
   const module = { exports: {} };
   const source = ts.transpileModule(fs.readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-  vm.runInNewContext(source, { module, exports: module.exports, setTimeout, setInterval, clearInterval, __DEV__: false, require: name => { if (name === '../haptics/pattern') return load('src/haptics/pattern.ts'); if (name === './layerAnalysisCache') return { layerAnalysisIdentity: (uri, stem) => `${stem}:${uri}`, readLayerAnalysis: () => null, writeLayerAnalysis: () => {} }; assert.equal(name, 'react-native-audio-api'); return audioApi; } }, { filename: path });
+  vm.runInNewContext(source, { module, exports: module.exports, setTimeout, setInterval: fn => { transportTimers.add(fn); return fn; }, clearInterval: fn => transportTimers.delete(fn), __DEV__: false, require: name => { if (name === '../../modules/stem-mixer') return { __esModule: true, default: nativeMixer }; if (name === '../haptics/pattern') return load('src/haptics/pattern.ts'); if (name === './layerAnalysisCache') return { layerAnalysisIdentity: (uri, stem) => `${stem}:${uri}`, readLayerAnalysis: () => null, writeLayerAnalysis: () => {} }; assert.equal(name, 'react-native-audio-api'); return audioApi; } }, { filename: path });
   return module.exports;
 }
 const { StemPlayer } = load('src/audio/StemPlayer.ts');
@@ -117,6 +119,24 @@ const { initialMix, layerGain } = load('src/audio/mix.ts');
   await pendingSeek;
   assert.ok(streamNodes.every(node => node.seek === 7 && node.playbackRate === 1.25));
   assert.equal(new Set(streamNodes.map(node => node.started)).size, 1, 'rate changes during seek retain a common start');
+  assert.equal(events.filter(event => event === 'seek').length, 5, 'superseded synchronous seek does not reach native decoders');
+  for (const rate of [1, .75, 1.5, 1]) {
+    await streamed.setPlaybackRate(rate);
+    events.length = 0;
+    streamNodes.forEach((node, i) => { node.currentTime = 7 + i * .2; });
+    for (let tick = 0; tick < 8; tick++) {
+      streamContext.currentTime += .3;
+      for (const check of transportTimers) check();
+      await Promise.resolve();
+    }
+    assert.equal(events.length, 0, 'decoder clock spread must not trigger recurring audible restarts');
+  }
+  await streamed.seek(7);
+  events.length = 0;
+  await streamed.setLoop({ start: 2, end: 20 });
+  await streamed.setLoop({ start: 2, end: 20 });
+  await streamed.setLoop(null);
+  assert.equal(events.length, 0, 'in-range file loop edits do not restart playback');
   // Reading the clock at a loop boundary and then pausing must never schedule
   // another seek/start behind the pause (the projection and watch read it too).
   await streamed.setLoop({ start: 2, end: 4 });
@@ -138,5 +158,70 @@ const { initialMix, layerGain } = load('src/audio/mix.ts');
   assert.equal(streamed.playing, false, 'pause cancels an in-flight speed restart');
   assert.equal(events.filter(event => event === 'start').length, 0);
   await streamed.pause(); await streamed.dispose();
+  const nativeEvents = [];
+  const shared = { position: 0, playing: false, ended: false, error: null, underruns: 0 };
+  nativeMixer = {
+    async open(files) { nativeEvents.push(['open', Object.keys(files).length]); return { id: 'shared', duration: 30 }; },
+    play(id, from) { nativeEvents.push(['play', from]); if (from !== null) shared.position = from; shared.playing = true; shared.ended = false; },
+    pause() { shared.playing = false; nativeEvents.push(['pause']); },
+    seek(id, position) { shared.position = position; nativeEvents.push(['seek', position]); },
+    rate(id, value) { nativeEvents.push(['rate', value]); },
+    loop(id, a, b) { nativeEvents.push(['loop', a, b]); },
+    gain(id, name, value) { nativeEvents.push(['gain', name, value]); },
+    master(id, value) { nativeEvents.push(['master', value]); },
+    snapshot() { return { ...shared }; },
+    close() { nativeEvents.push(['close']); },
+  };
+  const { StemPlayer: SharedPlayer } = load('src/audio/StemPlayer.ts');
+  const unified = new SharedPlayer();
+  await unified.load(Object.fromEntries(names.map(name => [name, `file:///${name}.mp3`])));
+  assert.equal(contexts.at(-1).nodes.length, 0, 'shared path creates no independent layer players');
+  assert.equal(unified.stems.length, 11);
+  await unified.play();
+  nativeEvents.length = 0;
+  for (let i = 0; i < 20; i++) {
+    await unified.seek(i);
+    await unified.setPlaybackRate(i % 2 ? .75 : 1.25);
+  }
+  await unified.setPlaybackRate(1);
+  assert.equal(nativeEvents.filter(event => event[0] === 'play' || event[0] === 'pause').length, 0, 'speed/seek never restart independent layers');
+  assert.equal(unified.position, 19);
+  contexts.at(-1).currentTime += 100;
+  assert.equal(unified.position, 19, 'UI position comes from audio output, not elapsed JS/context time');
+  shared.position = 20;
+  assert.equal(unified.transport.positionMs, 20000);
+  unified.setGain('bass', 0); unified.setMaster(.8);
+  assert.ok(nativeEvents.some(e => e[0] === 'gain' && e[1] === 'bass' && e[2] === 0));
+  await unified.setLoop({ start: 2, end: 4 });
+  const loopCount = nativeEvents.length;
+  await unified.setLoop({ start: 2, end: 4 });
+  assert.equal(nativeEvents.length, loopCount, 'unchanged loop is a no-op');
+  unified.pause(); await unified.seek(3);
+  assert.equal(unified.transport.playing, false);
+  await unified.setPlaybackRate(.5);
+  assert.equal(unified.transport.playing, false, 'changing speed while paused stays paused');
+  await unified.play();
+  let sharedEnded = 0;
+  unified.onEnded = () => sharedEnded++;
+  shared.playing = false; shared.ended = true; shared.position = 0;
+  assert.equal(unified.position, 0); assert.equal(unified.position, 0);
+  assert.equal(sharedEnded, 1);
+  let failures = 0;
+  unified.onError = () => failures++;
+  shared.error = 'Output disconnected';
+  assert.doesNotThrow(() => unified.position);
+  assert.doesNotThrow(() => unified.transport);
+  assert.equal(failures, 1, 'output errors surface once without crashing UI polling');
+  await unified.dispose();
+  assert.equal(nativeEvents.at(-1)[0], 'close');
+  let resolveOpen;
+  nativeMixer.open = () => new Promise(resolve => { resolveOpen = resolve; });
+  const cancelledShared = new SharedPlayer();
+  const loadingShared = cancelledShared.load({ one: 'file:///one.mp3' });
+  await cancelledShared.dispose();
+  resolveOpen({ id: 'cancelled', duration: 30 }); await loadingShared;
+  assert.equal(cancelledShared.stems.length, 0);
+  assert.equal(nativeEvents.at(-1)[0], 'close', 'navigation away releases a late native load');
+  console.log('PASS: shared native transport, rapid seek/rate, native output clock, end/error/disposal and no periodic resync restarts');
   console.log('PASS: 11-layer synchronized playback and independent volume, simultaneous start, pause/resume, seek, loop, end, gain, length validation, disposal, mute/solo/reset');
 })().catch(error => { console.error(error); process.exitCode = 1; });

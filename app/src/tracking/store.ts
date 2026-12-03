@@ -60,9 +60,13 @@ export class LiveTrackingStore {
   // says nothing about the dance spot, so the first [춤 시작] (and the first after [다시 맞추기]) always measures again.
   private mustCalibrate = true;
   private readonly wallNow: () => number;
-  private recording = false;
+  // Takes: capture is one at a time, but a stopped take stays provisional until its video is saved, while the next
+  // one may already be recording. Only saved takes' deltas reach `committed`; failed ones are simply never added.
   private capturing = false;
-  private committedBeforeTake: SessionTracking | null = null;
+  private currentTake: string | null = null;
+  private takeBefore = new Map<string, SessionTracking | null>();
+  private pendingTakes = new Map<string, SessionTracking>();
+  private committed: SessionTracking | null = null;
 
   constructor(private readonly cfg: TrackingConfig = DEFAULT_CONFIG, o: { wallNowMs?: () => number; perfNowMs?: () => number } = {}) {
     this.wallNow = o.wallNowMs ?? (() => Date.now());
@@ -91,7 +95,7 @@ export class LiveTrackingStore {
 
   getView = (): TrackingView => this.view;
 
-  getMusicSnapshot(): { position: number; playing: boolean } | null { return this.music?.() ?? null; }
+  getMusicSnapshot(): { position: number; playing: boolean; rate?: number } | null { return this.music?.() ?? null; }
 
   setMusicSource(source: MusicSource | null): void {
     this.music = source;
@@ -104,37 +108,45 @@ export class LiveTrackingStore {
   }
 
   importTracking(saved: SessionTracking | undefined): void {
-    if (saved) this.session.importTracking(saved);
+    if (!saved) return;
+    this.session.importTracking(saved);
+    this.committed = combineTracking(saved, null, 1);
   }
 
-  /** What to save with the practice session; null until something was tracked or restored. */
+  /** What to save with the practice session: the restored totals plus saved takes only; null until there is any. */
   exportTracking(): SessionTracking | null {
-    const s = this.recording ? this.committedBeforeTake : this.session.exportTracking();
+    const s = this.committed;
     if (!s) return null;
     return s.trackedMs > 0 || s.totals.frames > 0 ? s : null;
   }
 
-  /** A take is provisional until its video is saved. */
-  beginTake(): void {
-    if (this.recording) return;
-    this.committedBeforeTake = this.exportTracking();
-    this.recording = true;
+  /** Start aggregating for a webcam take. Its numbers stay provisional until `finishTake(true, id)`. */
+  beginTake(id = 'take'): void {
+    if (this.capturing) return;
     this.capturing = true;
+    this.currentTake = id;
+    this.takeBefore.set(id, this.session.exportTracking());
   }
 
-  endTakeCapture(): void { this.capturing = false; }
-
-  finishTake(save: boolean): void {
-    if (!this.recording) return;
-    if (!save) {
-      this.session.reset();
-      if (this.committedBeforeTake) this.session.importTracking(this.committedBeforeTake);
-      this.mustCalibrate = true;
-      this.set({ usage: {}, cue: null }, true);
-    }
-    this.recording = false;
+  /** Capture ended (the camera is free for the next take); the take waits for its video to be saved. */
+  endTakeCapture(id?: string): void {
+    if (!this.capturing || (id !== undefined && id !== this.currentTake)) return;
+    const take = this.currentTake ?? 'take';
     this.capturing = false;
-    this.committedBeforeTake = null;
+    this.currentTake = null;
+    const delta = combineTracking(this.session.exportTracking(), this.takeBefore.get(take) ?? null, -1);
+    if (delta) this.pendingTakes.set(take, delta);
+    this.takeBefore.delete(take);
+  }
+
+  /** Commit (video saved) or drop (failed, discarded) one take's tracking. Defaults to the latest take. */
+  finishTake(save: boolean, id?: string): void {
+    const take = id ?? this.currentTake ?? [...this.pendingTakes.keys()].pop();
+    if (take === undefined || take === null) return;
+    if (this.capturing && this.currentTake === take) this.endTakeCapture(take);
+    const delta = this.pendingTakes.get(take);
+    this.pendingTakes.delete(take);
+    if (save && delta) this.committed = combineTracking(this.committed, delta, 1);
   }
 
   /**
@@ -204,4 +216,27 @@ export class LiveTrackingStore {
     this.lastFlush = now;
     for (const listener of this.listeners) listener();
   }
+}
+
+type Tree = number | Tree[] | { [key: string]: Tree } | undefined | null;
+function combine(a: Tree, b: Tree, sign: 1 | -1): Tree {
+  if (typeof a === 'number' || typeof b === 'number') {
+    const value = (typeof a === 'number' ? a : 0) + sign * (typeof b === 'number' ? b : 0);
+    return sign < 0 ? Math.max(0, value) : value; // counts only grow while a take records
+  }
+  if (Array.isArray(a) || Array.isArray(b)) {
+    const x = Array.isArray(a) ? a : [], y = Array.isArray(b) ? b : [];
+    return Array.from({ length: Math.max(x.length, y.length) }, (_, i) => combine(x[i], y[i], sign));
+  }
+  if ((a && typeof a === 'object') || (b && typeof b === 'object')) {
+    const x = (a && typeof a === 'object' ? a : {}) as Record<string, Tree>, y = (b && typeof b === 'object' ? b : {}) as Record<string, Tree>;
+    return Object.fromEntries([...new Set([...Object.keys(x), ...Object.keys(y)])].map(k => [k, combine(x[k], y[k], sign)]));
+  }
+  return a ?? b;
+}
+/** Add (sign 1) or subtract (sign -1) running totals; every field of SessionTracking is a count or a sum. */
+function combineTracking(a: SessionTracking | null, b: SessionTracking | null, sign: 1 | -1): SessionTracking | null {
+  if (!a && !b) return null;
+  const out = combine(a as unknown as Tree, b as unknown as Tree, sign) as unknown as SessionTracking;
+  return { ...out, version: 1, trackedMs: Math.round(out.trackedMs) };
 }

@@ -232,7 +232,7 @@ export function LibraryProvider({ children }: PropsWithChildren) {
       const motifVideos =
         current.current.extras?.motifs
           .filter((m) => m.projectId === id)
-          .map((m) => m.video)
+          .flatMap((m) => [m.video, m.strip?.uri]) // the video and its timeline thumbnails
           .filter((v): v is string => !!v) ?? [];
       const finishedVideos =
         current.current.extras?.finished.filter((m) => m.projectId === id).map((m) => m.video) ??

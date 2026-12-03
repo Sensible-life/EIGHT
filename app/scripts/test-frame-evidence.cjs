@@ -1,0 +1,20 @@
+const assert=require('node:assert/strict');
+const esbuild=require('esbuild');
+const vm=require('node:vm');
+const out=esbuild.buildSync({entryPoints:['src/editor/frameEvidence.ts'],bundle:true,write:false,format:'cjs',platform:'node',external:['expo-file-system','expo/fetch','react-native']}).outputFiles[0].text;
+const sandbox={module:{exports:{}},exports:{},require:()=>({}),console};sandbox.exports=sandbox.module.exports;vm.runInNewContext(out,sandbox);
+const {evidenceSelection}=sandbox.module.exports;
+const source={part:'arm_l',musicStart:14,musicEnd:18,samples:[0,6,12,18],musicTimes:[14,15,16,17]};
+const window={part:'arm_l',musicStart:14,musicEnd:18,sampleMusic:Array.from({length:24},(_,i)=>14+i/6)};
+const motif={start:10,end:30,videoRate:.5,videoOffset:2,recordingAnalysis:{motionWindows:[window]}};
+const estimated=evidenceSelection(motif,source);
+assert.deepEqual(Array.from(estimated.times),[10,12,14,16]);assert.equal(estimated.timing,'music_estimate');
+window.videoTimes=Array.from({length:24},(_,i)=>5+i*.1);
+const exact=evidenceSelection(motif,source);
+assert.deepEqual(Array.from(exact.times),[5,5.6,6.2,6.8]);assert.equal(exact.timing,'camera_clock');
+assert.throws(()=>evidenceSelection(motif,{...source,part:'leg_l'}));
+assert.throws(()=>evidenceSelection(motif,{...source,samples:[0,0,12,18]}));
+assert.throws(()=>evidenceSelection(motif,{...source,musicTimes:[14,15.5,16,17]}));
+// Bundle the real browser entry: detects broken imports while keeping UI/browser APIs unexecuted.
+esbuild.buildSync({entryPoints:['../server/app/static/display/main.js'],bundle:true,write:false,format:'esm',external:['/static/*','https://*']});
+console.log('PASS: evidence source-time conversion, invalid bounds and display module integration');

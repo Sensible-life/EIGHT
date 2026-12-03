@@ -34,7 +34,6 @@ export function LayerMixer({
   const twoColumns = width >= 340 && fontScale <= 1.2;
   return (
     <>
-      {' '}
       <View style={s.sectionHead}>
         <View>
           <Text style={s.section}>Layer volume</Text>

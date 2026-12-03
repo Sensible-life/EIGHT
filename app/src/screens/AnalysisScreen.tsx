@@ -87,8 +87,7 @@ export default function AnalysisScreen() {
         <Text style={paragraph}>
           {model.music[0] ? (
             <>
-              <Text style={highlight}>{model.music[0].label}</Text> is the music layer you listen to
-              most frequently.
+              <Text style={highlight}>{model.music[0].label}</Text> {model.musicMeasured ? 'had the most detected signal during practice.' : 'was enabled most often during practice.'}
             </>
           ) : (
             'No layer listening history yet.'

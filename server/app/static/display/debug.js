@@ -91,7 +91,8 @@ export function roomDebug(data) {
       'Status',
       `${$('status').textContent}${$('mode').textContent}${data ? ` · ${data.calibrated ? 'floor calibrated' : 'camera view'}` : ''}`,
     ],
-    ['Arms / legs', b ? `${pct(b.upper)} / ${pct(b.lower)} (30 s)` : '—'],
+    ['Arms / legs', b ? `${pct(b.upper)} / ${pct(b.lower)} (live · 30 s)` : '—'],
+    ['Project timeline', data?.timelineUsage ? Object.entries(data.timelineUsage.shares).map(([k,v]) => `${k} ${pct(v)}`).join(' · ') + ` (${data.timelineUsage.sampleCount} approximate samples; unseen parts excluded)` : 'No usable timeline movement data'],
     [
       'Limbs (8 colors)',
       b?.limbs

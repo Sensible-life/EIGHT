@@ -3,6 +3,8 @@
 // overhead-O answer and the foot heatmap -> one packet for the relay. Video and landmarks stay in the page: the packet
 // holds only known words and bounded numbers (server/app/projection.py checks them again).
 import { OverheadAnswer } from './answer';
+import { MovementHistory } from './movementHistory';
+import { RepetitionTracker, type BeatClock } from './repetition';
 import { DEFAULT_CONFIG, type TrackingConfig } from './config';
 import { MovementLabeler, type MovementLabel, type SpaceLabel, type Zone } from './labels';
 import { LiveSession } from './session';
@@ -31,6 +33,8 @@ export type DisplayPacket = {
   body?: { upper: number; lower: number; limbs: Record<Limb, number>; limbsNow?: Record<Limb, number>; underused: Target[] };
   explored?: Target[]; // tried in the last 8-count
   answering?: boolean; // an overhead O is being held
+  movementHistory?: ReturnType<MovementHistory['update']>;
+  repetition?: ReturnType<RepetitionTracker['snapshot']>;
 };
 
 export type PacketInput = {
@@ -59,7 +63,7 @@ export function buildPacket(i: PacketInput, cfg: TrackingConfig): DisplayPacket 
   return p;
 }
 
-export type DisplayContext = { musicT: number | null; beatS: number | null; playing: boolean; asking: boolean };
+export type DisplayContext = BeatClock & { beatS: number | null; beatTimes?: number[]; asking: boolean };
 export type DisplayFrame = {
   packet: DisplayPacket;
   pose: PoseMessage | null; // for drawing the skeleton (debug view)
@@ -75,6 +79,8 @@ export class DisplayTracker {
   private labeler!: MovementLabeler;
   private answer!: OverheadAnswer;
   private heat!: ImageHeatmap;
+  private history!: MovementHistory;
+  private repetition!: RepetitionTracker;
   private usage: Partial<Record<WindowName, UsageMessage>> = {};
   private status: StatusMessage | null = null;
   private pose: PoseMessage | null = null;
@@ -95,6 +101,8 @@ export class DisplayTracker {
     this.labeler = new MovementLabeler(this.cfg.labels);
     this.answer = new OverheadAnswer(this.cfg.answer);
     this.heat = new ImageHeatmap();
+    this.history = new MovementHistory();
+    this.repetition = new RepetitionTracker();
     this.usage = {};
     this.status = null;
     this.pose = null;
@@ -102,21 +110,35 @@ export class DisplayTracker {
     this.reading = null;
   }
 
+  /** Start a new take's motion windows without recalibrating the live camera. */
+  resetMovement(): void {
+    this.labeler = new MovementLabeler(this.cfg.labels);
+    this.history = new MovementHistory();
+    this.repetition = new RepetitionTracker();
+    this.reading = null;
+  }
+
+  recordedWindows() { return this.repetition.recordedWindows(); }
+
   step(e: PoseEvent, ctx: DisplayContext): DisplayFrame {
     if (this.lastTMs !== null && e.tMs < this.lastTMs) this.reset();
     this.lastTMs = this.nowMs = e.tMs;
     const pose = poseFromEvent(e);
     if (!pose) this.pose = null;
     this.session.step(e.tMs, pose, e.aspect, { playing: ctx.playing, musicT: ctx.musicT });
-    if (pose) this.labeler.add({ tMs: e.tMs, image: pose.image.map(p => [p[0], p[1]] as [number, number]), visibility: pose.visibility, aspect: e.aspect, musicT: ctx.musicT, beatS: ctx.beatS });
+    if (pose) this.labeler.add({ tMs: e.tMs, image: pose.image.map(p => [p[0], p[1]] as [number, number]), visibility: pose.visibility, aspect: e.aspect, musicT: ctx.musicT, beatS: ctx.beatS, beatTimes: ctx.beatTimes });
     const answer = this.answer.update(pose, e.aspect, ctx.asking, e.tMs);
     const active = pose !== null && this.session.pipeline.tracker.state === 'tracking';
+    this.repetition.step(e.tMs / 1000, pose, e.aspect, active, ctx);
     const cells = this.heat.update(this.pose, active, e.tMs);
     const r = this.reading;
     if (!r || r.active !== active || e.tMs - r.atMs >= DisplayTracker.READ_MS) {
       const label = active ? this.labeler.label() : null;
       const zones30 = this.labeler.zoneShares(this.cfg.aggregate.windows.recent_s), zones8 = this.labeler.zoneShares(this.cfg.aggregate.windows['8count_s']);
       const packet = buildPacket({ source: 'webcam', active, cells, label, usage: this.usage, zones30, zones8, answering: answer.progress > 0 }, this.cfg);
+      const history = this.history.update(e.tMs / 1000, label, this.usage.recent);
+      if (history) packet.movementHistory = history;
+      if (active) packet.repetition = this.repetition.snapshot();
       this.reading = { atMs: e.tMs, active, packet, label, lacking: active ? lackingTargets(this.usage.recent, zones30, this.cfg) : [] };
     }
     const { packet, label, lacking } = this.reading!;
@@ -129,3 +151,9 @@ export class DisplayTracker {
     else if (m.type === 'pose') this.pose = m;
   }
 }
+
+// Shared with the inspector's offline two-video comparison.
+export { RepetitionTracker, summarizeRepetition } from './repetition';
+export { poseFromEvent } from './store';
+
+export { compareRecordedWindows } from './compareWindows';

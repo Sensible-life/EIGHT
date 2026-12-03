@@ -1,14 +1,22 @@
 import { Text } from '../../components/ui/text';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { Pressable, View } from 'react-native';
 import { floorTransform, ImageHeatmap, type Point } from '../../projection/heatmap';
 import { DEFAULT_CONFIG } from '../../tracking/config';
 import { buildPacket } from '../../tracking/display';
+import { nearbyFourCounts, type FourCount } from '../../tracking/fourCount';
 import type { LiveTrackingStore } from '../../tracking/store';
+import type { MovementSample } from '../../analysis/practiceEvents';
+import { timelineRecordedUsage } from '../../analysis/recordedUsage';
+import { takeAttempts } from '../../analysis/takeAttempts';
+import { compareTimelineRepetition, runTimelineRepetition, timelineMotionWindows, timelineRevision, type TimelineRepetition } from '../../analysis/timelineMotion';
+import type { RemoteStrip, WebcamVideoEvent } from '../session/useSessionRecording';
 import { C } from '../../theme';
 import { useLibrary } from '../../state/LibraryProvider';
 import type { Session } from '../../state/model';
 import { ui } from '../../ui/styles';
+import { displayRoom } from '../../storage/displayRoom';
+import { uploadFrameEvidence } from '../../editor/frameEvidence';
 
 export type DisplayProposal = {
   id: string;
@@ -38,8 +46,23 @@ function usageHistory(sessions: Session[]) {
   if (total <= 0) return undefined;
   return Object.fromEntries(parts.map((part, index) => [part, values[index] / total]));
 }
-function roomId() {
-  return Array.from({ length: 16 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+/** What the session screen can ask of the display connection. */
+export type ProjectionLink = {
+  /** The phone saved (or gave up on) a take: the server may delete its copy. */
+  release: (take: string) => void;
+};
+const TAKE = /^[a-f0-9]{32}$/;
+function strip(value: any, base: string): RemoteStrip | undefined {
+  const ints = ['columns', 'count', 'tileWidth', 'tileHeight'] as const;
+  if (!value || typeof value.url !== 'string' || !value.url.startsWith('/') || !(value.interval > 0)) return undefined;
+  if (ints.some(key => !Number.isInteger(value[key]) || value[key] <= 0)) return undefined;
+  return { url: base + value.url, columns: value.columns, count: value.count, interval: value.interval, tileWidth: value.tileWidth, tileHeight: value.tileHeight };
+}
+type RepetitionState = { revision: string; value: TimelineRepetition | null; sent: boolean };
+function sendRepetition(socket: WebSocket | null, current: RepetitionState) {
+  if (!current.value || current.sent || socket?.readyState !== WebSocket.OPEN) return;
+  socket.send(JSON.stringify({ type: 'timeline_repetition', value: current.value }));
+  current.sent = true;
 }
 export default function ProjectionCard({
   projectId,
@@ -51,12 +74,21 @@ export default function ProjectionCard({
   corners,
   loop,
   saveRevision,
+  fourCounts,
   missionTitle,
   onAgent,
   choice,
   recordCommand,
   onVideo,
+  onMovementSample,
+  onManualResponse,
+  getDebug,
+  linkRef,
+  preview = false,
+  onPreview,
 }: {
+  preview?: boolean;
+  onPreview?: (uri: string | null) => void;
   projectId: string;
   sessionId: string;
   store: LiveTrackingStore;
@@ -66,51 +98,101 @@ export default function ProjectionCard({
   corners: Point[];
   loop: { start: number; end: number } | null;
   saveRevision: number;
+  fourCounts: FourCount[];
   missionTitle?: string;
   onAgent: (proposal: DisplayProposal | null) => void;
   choice: { id: string; accept: boolean } | null;
   recordCommand?: number;
-  onVideo?: (event: {
-    state: 'started' | 'stopped' | 'saved' | 'error' | 'pending';
-    value: string;
-  }) => void;
+  onMovementSample?: (sample: MovementSample) => void;
+  onManualResponse?: (id: string, value: 'accept' | 'dismiss') => void;
+  getDebug?: () => import('../../analysis/debugPlayback').PlaybackDebug;
+  onVideo?: (event: WebcamVideoEvent) => void;
+  linkRef?: Ref<ProjectionLink>;
 }) {
   const { data } = useLibrary();
+  const evidenceMotifs = useRef(data.extras?.motifs ?? []);
+  useEffect(() => { evidenceMotifs.current = (data.extras?.motifs ?? []).filter(m => m.projectId === projectId); }, [data.extras?.motifs, projectId]);
+  const evidenceBusy = useRef(false);
   const historyRef = useRef<{
     projectUsage?: Record<string, number>;
     overallUsage?: Record<string, number>;
-  }>({});
+    timelineUsage: ReturnType<typeof timelineRecordedUsage>;
+    interventionAttempts: ReturnType<typeof takeAttempts>;
+  }>({ timelineUsage: null, interventionAttempts: [] });
   useEffect(() => {
     const past = data.sessions.filter((session) => session.id !== sessionId);
     historyRef.current = {
       projectUsage: usageHistory(past.filter((session) => session.projectId === projectId)),
       overallUsage: usageHistory(past),
+      timelineUsage: timelineRecordedUsage(data.extras?.motifs ?? [], data.extras?.timelines.find(t=>t.projectId===projectId)?.clips ?? [], projectId),
+      interventionAttempts: takeAttempts(data.sessions.find(session=>session.id===sessionId)?.practiceEvents ?? []),
     };
-  }, [data.sessions, projectId, sessionId]);
+  }, [data.sessions, data.extras?.motifs, data.extras?.timelines, projectId, sessionId]);
   const [enabled, setEnabled] = useState(true),
     [status, setStatus] = useState('');
-  const [room] = useState(roomId);
+  const [room] = useState(displayRoom); // the same room every session: the display page can stay open
+  const previewRef = useRef({enabled: preview, receive: onPreview});
+  useEffect(() => { previewRef.current = {enabled: preview, receive: onPreview}; }, [preview,onPreview]);
   const heat = useRef(new ImageHeatmap()),
     live = useRef(playing),
     recordingRef = useRef(recording),
-    contextRef = useRef({ loop, saveRevision }),
+    contextRef = useRef({ loop, saveRevision, fourCounts }),
     calibrated = useRef(false);
+  const manualProposal = useRef<string | null>(null);
+  const debugRequested = useRef(false), debugSentAt = useRef(0), debugCallback = useRef(getDebug);
+  useEffect(() => { debugCallback.current = getDebug; }, [getDebug]);
   const socketRef = useRef<WebSocket | null>(null),
     agentCallback = useRef(onAgent);
+  // The newest take compared with the other videos on this project's timeline (diagnostic for the Inspector).
+  // Sent only when the timeline or a take changes, in its own message: it does not fit the 4×/s packet.
+  const repetition = useRef<RepetitionState>({ revision: '', value: null, sent: false });
+  const motifs = data.extras?.motifs, timelineClips = data.extras?.timelines.find(t => t.projectId === projectId)?.clips;
+  useEffect(() => {
+    const all = motifs ?? [], clips = timelineClips ?? [];
+    const revision = timelineRevision(all, clips);
+    if (revision === repetition.current.revision) return;
+    repetition.current = { revision, value: null, sent: false };
+    const run = compareTimelineRepetition(timelineMotionWindows(all, clips), revision);
+    void runTimelineRepetition(run, () => repetition.current.revision !== revision).then(value => {
+      if (!value || repetition.current.revision !== revision) return;
+      repetition.current = { revision, value, sent: false };
+      sendRepetition(socketRef.current, repetition.current);
+    }).catch(() => {});
+  }, [motifs, timelineClips]);
+  const responseCallback = useRef(onManualResponse);
+  useEffect(() => { responseCallback.current = onManualResponse; }, [onManualResponse]);
+  const sampleCallback = useRef(onMovementSample);
+  useEffect(() => { sampleCallback.current = onMovementSample; }, [onMovementSample]);
   const videoCallback = useRef(onVideo),
     lastCommand = useRef(recordCommand);
-  const remotePhase = useRef<'idle' | 'starting' | 'recording' | 'processing'>('idle');
+  // The camera only: a stopped take transfers in the background and the camera is free again at once.
+  const remotePhase = useRef<'idle' | 'starting' | 'recording' | 'stopping'>('idle');
+  const remoteTake = useRef<string | null>(null);
+  const startedTakes = useRef(new Set<string>());
   const recordTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const armTimeout = (ms: number) => {
+  const clearRecordTimeout = () => {
     if (recordTimeout.current) clearTimeout(recordTimeout.current);
+    recordTimeout.current = null;
+  };
+  const armTimeout = (ms: number) => {
+    clearRecordTimeout();
     recordTimeout.current = setTimeout(() => {
+      const take = remoteTake.current;
       remotePhase.current = 'idle';
+      remoteTake.current = null;
       videoCallback.current?.({
         state: 'error',
         value: 'Webcam did not respond. Check the display before recording again.',
+        ...(take ? { take } : {}),
       });
     }, ms);
   };
+  useImperativeHandle(linkRef, () => ({
+    release: (take) => {
+      if (TAKE.test(take) && socketRef.current?.readyState === WebSocket.OPEN)
+        socketRef.current.send(JSON.stringify({ type: 'record_release', take }));
+    },
+  }), []);
   useEffect(() => {
     videoCallback.current = onVideo;
   }, [onVideo]);
@@ -121,11 +203,11 @@ export default function ProjectionCard({
       videoCallback.current?.({ state: 'error', value: 'Connect the display first.' });
       return;
     }
-    if (remotePhase.current === 'starting' || remotePhase.current === 'processing') return;
+    if (remotePhase.current === 'starting' || remotePhase.current === 'stopping') return;
     const stopping = remotePhase.current === 'recording';
-    remotePhase.current = stopping ? 'processing' : 'starting';
+    remotePhase.current = stopping ? 'stopping' : 'starting';
     if (!stopping) videoCallback.current?.({ state: 'pending', value: '' });
-    armTimeout(stopping ? 120000 : 15000);
+    armTimeout(stopping ? 30000 : 15000);
     socketRef.current.send(
       JSON.stringify({ type: 'record_command', action: stopping ? 'stop' : 'start' }),
     );
@@ -137,7 +219,7 @@ export default function ProjectionCard({
     if (choice && socketRef.current?.readyState === WebSocket.OPEN)
       socketRef.current.send(
         JSON.stringify({
-          type: 'agent_response',
+          type: manualProposal.current === choice.id ? 'intervention_response' : 'agent_response',
           proposalId: choice.id,
           choice: choice.accept ? 'accept' : 'dismiss',
         }),
@@ -150,8 +232,8 @@ export default function ProjectionCard({
     recordingRef.current = recording;
   }, [recording]);
   useEffect(() => {
-    contextRef.current = { loop, saveRevision };
-  }, [loop, saveRevision]);
+    contextRef.current = { loop, saveRevision, fourCounts };
+  }, [loop, saveRevision, fourCounts]);
   useEffect(() => {
     const transform = floorTransform(corners);
     calibrated.current = !!transform;
@@ -169,27 +251,61 @@ export default function ProjectionCard({
       return;
     }
     socketRef.current = socket;
-    socket.onopen = () => setStatus('Connected to server. Open a display address to view.');
+    socket.onopen = () => {
+      setStatus('Connected to server. Open a display address to view.');
+      repetition.current.sent = false; // a new connection starts without the comparison
+      sendRepetition(socket, repetition.current);
+    };
     socket.onmessage = (event) => {
       try {
         const packet = JSON.parse(event.data);
+        if (packet.type === 'camera_preview') { if (previewRef.current.enabled && typeof packet.image === 'string' && packet.image.startsWith('data:image/jpeg;base64,') && packet.image.length < 65000) previewRef.current.receive?.(packet.image); return; }
+        if (packet.type === 'frame_evidence_request') {
+          if (!evidenceBusy.current) {
+            evidenceBusy.current = true;
+            void uploadFrameEvidence(base, room, packet, evidenceMotifs.current).finally(() => { evidenceBusy.current = false; });
+          }
+          return;
+        }
+        if (packet.type === 'debug_request') { debugRequested.current = packet.enabled === true; return; }
+        if (packet.type === 'analysis_sample') {
+          const {type: _type, ...sample} = packet;
+          sampleCallback.current?.(sample);
+          return;
+        }
         if (packet.type === 'record_event') {
           if (!['started', 'stopped', 'saved', 'error'].includes(packet.state)) return;
-          if (recordTimeout.current) clearTimeout(recordTimeout.current);
-          remotePhase.current =
-            packet.state === 'started'
-              ? 'recording'
-              : packet.state === 'stopped'
-                ? 'processing'
-                : 'idle';
-          if (packet.state === 'stopped') armTimeout(120000);
+          const take = typeof packet.take === 'string' && TAKE.test(packet.take) ? packet.take : undefined;
+          if (packet.state !== 'error' && !take) return;
+          if (packet.state === 'started') {
+            clearRecordTimeout();
+            remotePhase.current = 'recording';
+            remoteTake.current = take!;
+            startedTakes.current.add(take!);
+          } else if (packet.state === 'stopped' || (packet.state === 'error' && (!take || take === remoteTake.current || !startedTakes.current.has(take)))) {
+            // The take holding the camera (or the one that failed to start). Upload errors of earlier takes
+            // leave the camera and the take now recording alone.
+            clearRecordTimeout();
+            remotePhase.current = 'idle';
+            remoteTake.current = null;
+          }
+          if (packet.state === 'saved' && (typeof packet.url !== 'string' || !packet.url.startsWith('/'))) return;
+          const shown = strip(packet.strip, base);
           videoCallback.current?.({
             state: packet.state,
-            value: packet.state === 'saved' ? base + packet.url : (packet.message ?? ''),
+            value: packet.state === 'saved' ? base + packet.url : String(packet.message ?? ''),
+            ...(take ? { take } : {}),
+            ...(packet.state === 'stopped' && Array.isArray(packet.motionWindows) ? { motionWindows: packet.motionWindows } : {}),
+            ...(packet.state === 'saved' && shown ? { strip: shown } : {}),
           });
           return;
         }
         const proposal = packet?.agent?.proposal;
+        if (packet.type === 'manual_intervention') {
+          if (manualProposal.current && (packet.agent?.state === 'accepted' || packet.agent?.state === 'dismissed'))
+            responseCallback.current?.(manualProposal.current, packet.agent.state === 'accepted' ? 'accept' : 'dismiss');
+          manualProposal.current = typeof proposal?.id === 'string' ? proposal.id : null;
+        } else if (manualProposal.current) return;
         agentCallback.current(
           proposal &&
             typeof proposal.id === 'string' &&
@@ -202,14 +318,16 @@ export default function ProjectionCard({
     socket.onerror = () => setStatus('Could not connect. Check the server address and Wi-Fi.');
     socket.onclose = () => {
       setStatus('Connection closed. Start it again.');
-      if (remotePhase.current !== 'idle') {
-        remotePhase.current = 'idle';
-        if (recordTimeout.current) clearTimeout(recordTimeout.current);
-        videoCallback.current?.({ state: 'error', value: 'Display connection lost.' });
-      }
+      // The server drops every take of this phone when it leaves, including those still transferring.
+      remotePhase.current = 'idle';
+      remoteTake.current = null;
+      startedTakes.current.clear();
+      clearRecordTimeout();
+      videoCallback.current?.({ state: 'disconnected', value: 'Display connection lost.' });
     };
     const timer = setInterval(() => {
       if (socket.readyState !== WebSocket.OPEN) return;
+      socket.send(JSON.stringify({type: 'preview_request', enabled: previewRef.current.enabled}));
       const view = store.getView(),
         active =
           recordingRef.current &&
@@ -221,6 +339,9 @@ export default function ProjectionCard({
       const music = store.getMusicSnapshot(),
         labeler = store.labeler,
         windows = DEFAULT_CONFIG.aggregate.windows;
+      const now = Date.now();
+      const debug = debugRequested.current && now - debugSentAt.current >= 1000 ? debugCallback.current?.() : undefined;
+      if (debug) debugSentAt.current = now;
       // The same packet the webcam display builds (tracking/display.ts): rings, movement words, what is lacking and tried.
       const packet = buildPacket(
         {
@@ -244,8 +365,12 @@ export default function ProjectionCard({
             position: music?.position ?? null,
             playing: music?.playing === true,
             loop: contextRef.current.loop,
+            rate: music?.rate ?? 1,
+            beatWindows: music ? nearbyFourCounts(contextRef.current.fourCounts, music.position) : [],
             saveRevision: contextRef.current.saveRevision,
+            clock: Date.now(), // take times are on this clock: the server measures time since the last take with it
             ...historyRef.current,
+            ...(debug && { debug }),
           },
           recording: recordingRef.current,
         }),
@@ -253,8 +378,9 @@ export default function ProjectionCard({
     }, 250);
     return () => {
       clearInterval(timer);
-      if (recordTimeout.current) clearTimeout(recordTimeout.current);
+      clearRecordTimeout();
       socketRef.current = null;
+      debugRequested.current = false;
       agentCallback.current(null);
       if (socket.readyState === WebSocket.OPEN)
         socket.send(JSON.stringify({ active: false, cells: Array(64).fill(0) }));
@@ -267,7 +393,7 @@ export default function ProjectionCard({
       <Text style={ui.body}>
         Open the address below in the projector browser on the same Wi-Fi network.
       </Text>
-      <Text style={ui.small}>On the computer running the server, open this address:</Text>
+      <Text style={ui.small}>On the computer running the server, open this address once and keep it open (or bookmark it). It stays the same for this phone; the page reconnects by itself.</Text>
       <Text selectable style={ui.link}>
         {localBase}/display?room={room}
       </Text>
@@ -282,8 +408,8 @@ export default function ProjectionCard({
       </Pressable>
       {!!status && <Text style={ui.small}>{status}</Text>}
       <Text style={ui.small}>
-        Open this address on the webcam computer. Recorded video is transferred to the server for
-        conversion and can be saved to this phone.
+        Open this address on the webcam computer. Each take is converted on the server and saved to
+        this phone automatically; you can record the next take while earlier ones are still saving.
       </Text>
     </View>
   );

@@ -50,6 +50,18 @@ class MixerCommandQueueTest {
     }
 
     @Test
+    fun transportIsBoundedDeduplicatedAndSessionScoped() {
+        val queue = connected()
+        queue.enqueueTransport("old-session", "play")
+        queue.enqueueTransport("session-a", "invalid")
+        repeat(10) { queue.enqueueTransport("session-a", "play") }
+        queue.enqueueTransport("session-a", "loopA")
+        assertEquals(listOf("play", "loopA"), queue.drainFor("session-a").map { it["transportAction"] })
+        queue.enqueueTransport("session-a", "loopB")
+        assertTrue(queue.drainFor("session-b").isEmpty())
+    }
+
+    @Test
     fun queueRemainsBoundedAndCanAcceptAfterDraining() {
         val queue = connected()
         repeat(150) { queue.enqueueChoice("session-a", "proposal-$it", "accept") }

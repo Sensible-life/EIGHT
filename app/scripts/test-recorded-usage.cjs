@@ -1,0 +1,30 @@
+const assert = require('node:assert/strict');
+const { addRecordedSamples, recordedUsageShares, latestSavedTakeUsage, timelineRecordedUsage } = require('./load-ts.cjs')('src/analysis/recordedUsage.ts');
+const sample = (parts, recording=true) => ({at:1000,position:1,recording,speed:1,extent:null,parts,alignment:'approximate'});
+const original = addRecordedSamples(undefined, [sample({arm_l:1,arm_r:2,leg_l:3,leg_r:4}),sample({arm_l:99},false)]);
+assert.equal(original.parts.arm_l.sum,1, 'non-recording samples do not enter saved totals');
+const next = addRecordedSamples(original,[sample({arm_l:3,arm_r:4})]);
+assert.equal(original.parts.arm_l.count,1,'saving a new take leaves prior totals unchanged');
+assert.equal(next.parts.arm_l.count,2);
+const shares=recordedUsageShares([next]);
+assert.ok(Math.abs(shares.arm_l - 2/12) < 1e-8);
+assert.equal(recordedUsageShares([addRecordedSamples(undefined,[sample({arm_l:1})])]),undefined,'missing limbs are unknown');
+assert.equal(recordedUsageShares([addRecordedSamples(undefined,[sample({arm_l:0,arm_r:0,leg_l:0,leg_r:0})])]),undefined,'stillness has no relative shares');
+const take = (projectId,createdAt,values) => ({projectId,createdAt,video:'file:///x.mp4',recordingAnalysis:{samples:[sample(values)]}});
+const old=take('p',10,{arm_l:1,arm_r:1,leg_l:1,leg_r:1});
+const newest=take('p',20,{arm_l:3,arm_r:1});
+const result=latestSavedTakeUsage([old,newest,take('other',30,{leg_l:1})],'p');
+assert.equal(result.createdAt,20);
+assert.equal(result.shares.arm_l,.75);
+assert.equal(result.shares.arm_r,.25);
+assert.equal(result.shares.leg_l,undefined,'unseen limbs are not assigned zero');
+assert.equal(latestSavedTakeUsage([old,{projectId:'p',createdAt:30,video:'file:///old.mp4'}],'p'),null,'never substitute an earlier analysed take');
+assert.equal(latestSavedTakeUsage([old,{projectId:'p',createdAt:40}],'p').createdAt,10,'non-video entries are not takes');
+assert.equal(latestSavedTakeUsage([take('p',30,{arm_l:0,arm_r:0})],'p'),null,'no activity is not a distribution');
+{
+ const video={...take('p',20,{}),id:'v',start:10,recordingAnalysis:{samples:[{...sample({arm_l:3}),position:10.5},{...sample({leg_l:9}),position:12.5}]}};
+ const clipped=timelineRecordedUsage([video],[{id:'clip',motifId:'v',start:20,sourceStart:0,duration:1}],'p');
+ assert.equal(clipped.sampleCount,1); assert.equal(clipped.shares.arm_l,1); assert.equal(clipped.shares.leg_l,undefined);
+ assert.equal(timelineRecordedUsage([video],[], 'p'),null);
+}
+console.log('PASS: saved-take-only project webcam aggregates and unknown missing limbs');
