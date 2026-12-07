@@ -17,6 +17,7 @@ import type { Session } from '../../state/model';
 import { ui } from '../../ui/styles';
 import { displayRoom } from '../../storage/displayRoom';
 import { uploadFrameEvidence } from '../../editor/frameEvidence';
+import { createMusicLink, type MusicState } from '../../projection/musicLink';
 
 export type DisplayProposal = {
   id: string;
@@ -83,6 +84,7 @@ export default function ProjectionCard({
   onMovementSample,
   onManualResponse,
   getDebug,
+  getMusic,
   linkRef,
   preview = false,
   onPreview,
@@ -106,6 +108,8 @@ export default function ProjectionCard({
   onMovementSample?: (sample: MovementSample) => void;
   onManualResponse?: (id: string, value: 'accept' | 'dismiss') => void;
   getDebug?: () => import('../../analysis/debugPlayback').PlaybackDebug;
+  /** The song and mix for the display's layer panel; null when no song is loaded. */
+  getMusic?: () => MusicState | null;
   onVideo?: (event: WebcamVideoEvent) => void;
   linkRef?: Ref<ProjectionLink>;
 }) {
@@ -141,6 +145,8 @@ export default function ProjectionCard({
   const manualProposal = useRef<string | null>(null);
   const debugRequested = useRef(false), debugSentAt = useRef(0), debugCallback = useRef(getDebug);
   useEffect(() => { debugCallback.current = getDebug; }, [getDebug]);
+  const musicCallback = useRef(getMusic);
+  useEffect(() => { musicCallback.current = getMusic; }, [getMusic]);
   const socketRef = useRef<WebSocket | null>(null),
     agentCallback = useRef(onAgent);
   // The newest take compared with the other videos on this project's timeline (diagnostic for the Inspector).
@@ -251,6 +257,7 @@ export default function ProjectionCard({
       return;
     }
     socketRef.current = socket;
+    const musicLink = createMusicLink(); // a new connection starts again from rev 1
     socket.onopen = () => {
       setStatus('Connected to server. Open a display address to view.');
       repetition.current.sent = false; // a new connection starts without the comparison
@@ -259,6 +266,7 @@ export default function ProjectionCard({
     socket.onmessage = (event) => {
       try {
         const packet = JSON.parse(event.data);
+        if (packet.type === 'music_resend') { musicLink.resend(); return; }
         if (packet.type === 'camera_preview') { if (previewRef.current.enabled && typeof packet.image === 'string' && packet.image.startsWith('data:image/jpeg;base64,') && packet.image.length < 65000) previewRef.current.receive?.(packet.image); return; }
         if (packet.type === 'frame_evidence_request') {
           if (!evidenceBusy.current) {
@@ -375,6 +383,11 @@ export default function ProjectionCard({
           recording: recordingRef.current,
         }),
       );
+      try { // the panel is extra: a problem with the music must never stop the movement link
+        for (const message of musicLink.next(musicCallback.current?.() ?? null, now)) socket.send(JSON.stringify(message));
+      } catch (error) {
+        console.warn('display music not sent', error);
+      }
     }, 250);
     return () => {
       clearInterval(timer);

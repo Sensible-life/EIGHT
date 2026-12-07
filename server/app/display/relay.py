@@ -13,6 +13,7 @@ from .observations import publish_observation
 from .interventions import handle_intervention_message
 from .preview import handle_preview_message
 from .diagnostics import handle_debug_message, request_debug
+from .music import handle_music_message, send_music, clear_music
 
 router = APIRouter()
 
@@ -53,6 +54,7 @@ async def relay(ws: WebSocket, room: str, role: str):
         if stale is not None:
             release_all(state)
             state.pop("timeline_repetition", None)
+            await clear_music(state)  # the new connection sends its own song
             await asyncio.gather(stale.close(code=1000), return_exceptions=True)
         # A demo page (?demo=1: its scripted dancer, read like a webcam) asks sooner, so its whole loop shows within a minute.
         state["demo"] = ws.query_params.get("demo") == "1" or room == DEMO_ROOM
@@ -90,6 +92,7 @@ async def relay(ws: WebSocket, room: str, role: str):
         manual = state.get("manual_intervention")
         if manual:
             await ws.send_text(json.dumps(manual.packet(time.monotonic())))
+        await send_music(ws, state)
     try:
         while True:
             raw = await ws.receive_text()
@@ -105,6 +108,8 @@ async def relay(ws: WebSocket, room: str, role: str):
                 if await handle_preview_message(ws, state, role, data):
                     continue
                 if await handle_debug_message(ws, state, role, data):
+                    continue
+                if await handle_music_message(ws, state, role, data):
                     continue
                 if await handle_intervention_message(state, role, data):
                     continue
@@ -197,6 +202,7 @@ async def relay(ws: WebSocket, room: str, role: str):
         if state["publisher"] is None and state["camera"] is None and not state["viewers"]:
             rooms.pop(room, None)
         if current_publisher:
+            await clear_music(state)
             await broadcast(state, '{"active":false,"cells":[]}')
         elif disconnect_notice:
             await asyncio.gather(publisher.send_text(disconnect_notice), return_exceptions=True)

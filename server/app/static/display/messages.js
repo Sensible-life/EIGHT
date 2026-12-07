@@ -1,5 +1,6 @@
 export const TEXT = {
   en: {
+    heading: { main: '8-Body Heatmap', sub: 'Live Feedback' }, // the title, top left
     intervention: 'Show AI intervention',
     anotherIdea: 'Another idea',
     why: 'Why this suggestion?',
@@ -15,6 +16,35 @@ export const TEXT = {
     tryThis: 'Try it',
     skip: 'Skip',
     close: 'Close',
+    // the character's effects (chips in the bar): where each comes out
+    fx: { ghost: 'Afterimage', comet: 'Comet tail', spark: 'Sparkles', prev: 'last spot', tail: 'tail', off: 'off' },
+    // the right panel: the phone's layer list, view only
+    panel: {
+      title: 'Layer volume',
+      fold: 'Fold ›',
+      tab: '‹ Music layers',
+      master: 'Master',
+      empty: 'Open a song on the phone to see its layers.',
+      mute: 'Mute',
+      solo: 'Solo',
+      stems: {
+        vocals: 'Vocals',
+        instrumental: 'Accompaniment',
+        drums: 'Drums',
+        bass: 'Bass',
+        other: 'Other',
+        guitar: 'Guitar',
+        electric_guitar: 'Electric guitar',
+        acoustic_guitar: 'Acoustic guitar',
+        synthesizer: 'Synthesizer',
+        strings: 'Strings',
+        wind: 'Winds',
+        lead_vocals: 'Lead vocals',
+        backing_vocals: 'Backing vocals',
+        piano: 'Piano',
+      },
+      camera: { whole: 'Whole body in view', partial: 'Part of the body is out of view', none: 'Step into view' },
+    },
     // debug only: the server's intervention-candidate check, said by the character
     candidate: {
       prefix: '[Debug] Intervention candidate ·',
@@ -111,6 +141,7 @@ export const TEXT = {
     },
   },
   ko: {
+    heading: { main: '8-Body Heatmap', sub: '실시간 피드백' },
     repeated: { arms: '이전에 비슷한 팔 동작을 사용했어요. 다른 동작을 시도해 볼까요?', legs: '이전에 비슷한 다리 동작을 사용했어요. 다른 동작을 시도해 볼까요?' },
     intervention: 'AI 개입 표시',
     anotherIdea: '다른 제안',
@@ -127,6 +158,33 @@ export const TEXT = {
     tryThis: '해 볼게요',
     skip: '건너뛰기',
     close: '닫기',
+    fx: { ghost: '잔상', comet: '별똥별 꼬리', spark: '반짝이', prev: '직전 자리', tail: '꼬리', off: '끄기' },
+    panel: {
+      title: '레이어 볼륨',
+      fold: '접기 ›',
+      tab: '‹ 음악 레이어',
+      master: '마스터',
+      empty: '폰에서 곡을 열면 레이어가 나타나요.',
+      mute: '음소거',
+      solo: '솔로',
+      stems: {
+        vocals: '보컬',
+        instrumental: '반주',
+        drums: '드럼',
+        bass: '베이스',
+        other: '나머지',
+        guitar: '기타',
+        electric_guitar: '일렉 기타',
+        acoustic_guitar: '어쿠스틱 기타',
+        synthesizer: '신디사이저',
+        strings: '현악기',
+        wind: '관악기',
+        lead_vocals: '리드 보컬',
+        backing_vocals: '코러스',
+        piano: '피아노',
+      },
+      camera: { whole: '몸 전체가 잘 보여요', partial: '몸 일부가 화면 밖이에요', none: '화면 안으로 들어와 주세요' },
+    },
     candidate: {
       prefix: '[디버그] 개입 후보 ·',
       sameSection: (n) => `같은 구간 ${n}회`,

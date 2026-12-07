@@ -1,14 +1,18 @@
-import { $ } from './dom.js';
+import { $, fill } from './dom.js';
 import { TEXT } from './messages.js';
 import { createDisplaySession } from './session.js';
 import { createLabels } from './labels.js';
 import { createGuide } from './guide.js';
 import { createIntervention } from './intervention.js';
-import { paintEight } from './eight-colors.js';
+import { paintEight, eightNow } from './eight-colors.js';
+import { limbShares } from './limb-shares.js';
+import { nextEffect, readEffects } from './character-math.js';
 import { roomDebug, installDebugDragging } from './debug.js';
 import { startReader } from './reader.js';
 import { createInspector } from './inspector.js';
 import { createCandidateBubble } from './candidate-bubble.js';
+import { createPanel } from './panel.js';
+import { createMusicReceiver, DEMO_MUSIC } from './music-data.js';
 const state = { lastData: null, sticky: false, debugOpen: false, proposalKind: null };
 
 const session = createDisplaySession();
@@ -40,7 +44,7 @@ evidenceButton.id = 'proposal-evidence'; evidenceButton.className = 'hidden';
 evidenceButton.textContent = 'View evidence / 근거 보기';
 $('guide-reason').after(evidenceButton);
 evidenceButton.onclick = () => inspector.openEvidence(proposalEvidence?.summary, proposalEvidence?.reason);
-const { setHold, showGuide } = createGuide({
+const { setHold, showGuide, setShares, setEffects } = createGuide({
   getWords: T,
   onProposal: (proposal) => {
     activeProposal = proposal?.id ?? null;
@@ -75,6 +79,7 @@ const clear = (key) => {
   drawLabels(null, null, []);
   intervention.render();
   paintEight(null);
+  setShares(null);
   if (state.debugOpen) roomDebug(null);
 };
 
@@ -82,6 +87,24 @@ const clear = (key) => {
 const send = (obj) => {
   if (view && view.readyState === WebSocket.OPEN) view.send(JSON.stringify(obj));
 };
+// ---- the right panel: the phone's music layers (view only), and the check that they arrived unchanged ----
+const panel = createPanel({ getWords: T });
+const music = createMusicReceiver({
+  send,
+  onState: (s) => {
+    if (!isDemo) panel.setMusic(s);
+  },
+});
+if (isDemo) panel.setMusic(DEMO_MUSIC);
+setInterval(() => {
+  if (!state.debugOpen) return;
+  const s = music.status();
+  fill($('debug-music'), [
+    ['Music state', s.rev === null ? '—' : `rev ${s.rev} · ${s.ageS}s ago`],
+    ['Server check', s.server],
+    ['This screen', s.local],
+  ]);
+}, 1000);
 const inspector = createInspector({ room: session.room, setSubscription: enabled => send({ type: 'debug_enabled', enabled }) });
 // Debug: the character says when the server's intervention conditions are met (no suggestion is made).
 const candidate = createCandidateBubble({ getWords: T, getEligibility: () => state.lastData?.interventionEligibility });
@@ -130,6 +153,7 @@ function render(data) {
   else if (Object.hasOwn(data, 'projectRecordedUsage')) $('mode').textContent += data.projectRecordedUsage ? ' · PROJECT SAVED TAKES' : ' · PROJECT DATA UNAVAILABLE';
   drawLabels(data.active ? data.parts : null, data.active ? data.space : null, data.active ? lackingOf(data) : []);
   paintEight(data);
+  setShares(limbShares(data, eightNow())); // the orbit tilts toward the limbs the 8 paints pink
   intervention.render();
   if (state.debugOpen) roomDebug(data);
   timer = setTimeout(() => clear('waiting'), 3000);
@@ -137,6 +161,7 @@ function render(data) {
 function connect() {
   view = new WebSocket(wsBase + '/view');
   view.onopen = () => {
+    music.reset(); // a song held from before the drop may be gone; the server sends what it holds right after this
     setStatus('waiting', false);
     intervention.setConnected(true);
     inspector.connected();
@@ -144,6 +169,7 @@ function connect() {
   view.onmessage = (e) => {
     try {
       const packet = JSON.parse(e.data);
+      if (music.receive(packet)) return;
       if (inspector.receive(packet)) return;
       if (!intervention.receive(packet)) render(packet);
     } catch {
@@ -175,6 +201,26 @@ addEventListener('pagehide', () => {
   for (const type of ['pointermove', 'pointerdown']) addEventListener(type, wake);
   wake();
 }
+
+// ---- the character's effects: each chip cycles last spot → tail → off, remembered per browser ----
+let effects = { ghost: 'prev', comet: 'prev', spark: 'tail' };
+try {
+  effects = readEffects(localStorage.getItem('eight.fx'));
+} catch {}
+setEffects(effects);
+const setFxChips = () => {
+  const w = T().fx;
+  for (const k of Object.keys(effects)) $(`fx-${k}`).textContent = `${w[k]} · ${w[effects[k]]}`;
+};
+for (const k of ['ghost', 'comet', 'spark'])
+  $(`fx-${k}`).onclick = () => {
+    effects = { ...effects, [k]: nextEffect(effects[k]) };
+    try {
+      localStorage.setItem('eight.fx', JSON.stringify(effects));
+    } catch {}
+    setEffects(effects);
+    setFxChips();
+  };
 
 // ---- labels (L) and the debug view (D): each remembered per browser ----
 let labelsOn = false;
@@ -236,6 +282,7 @@ addEventListener('keydown', (e) => {
   else if (k === 'l') setLabels(!labelsOn);
   else if (k === 'y') answer('accept');
   else if (k === 'n') answer('dismiss');
+  else if (k === 'm') panel.toggle();
 });
 
 let noticeKey = null,
@@ -260,6 +307,8 @@ function applyLang() {
   $('moves-link').textContent = w.moves;
   $('lang').textContent = lang === 'en' ? 'EN / KO' : 'KO / EN';
   $('lang').setAttribute('aria-pressed', String(lang === 'ko'));
+  $('title-main').textContent = w.heading.main;
+  $('title-sub').textContent = w.heading.sub;
   $('labels-toggle').textContent = w.labels;
   $('debug-toggle').textContent = w.debug;
   $('demo-link').textContent = w.demo;
@@ -267,6 +316,8 @@ function applyLang() {
   setToggle();
   redrawLabels();
   intervention.render();
+  panel.render();
+  setFxChips();
   if (noticeKey) {
     const key = noticeKey;
     noticeKey = null;
@@ -286,6 +337,7 @@ setLabels(recall('eight.labels'));
 setDebug(recall('eight.debug'));
 document.fonts?.ready.then(redrawLabels); // underlines follow the text once the font is in
 connect();
-if (webcam || isDemo) startReader({ session, state, notice, answer, setHold, inspector });
+panel.camera.show(webcam || isDemo); // a phone that is the camera shows its own picture
+if (webcam || isDemo) startReader({ session, state, notice, answer, setHold, inspector, panelCamera: panel.camera });
 
 // ---- reading the dancer on this computer: the webcam, or (demo) a scripted dancer; the same tracking code as the phone ----

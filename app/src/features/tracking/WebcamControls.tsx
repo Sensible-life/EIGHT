@@ -7,6 +7,7 @@ import type { PlaybackDebug } from '../../analysis/debugPlayback';
 import type { FourCount } from '../../tracking/fourCount';
 import { useEffect, useRef, useState, type Ref } from 'react';
 import ProjectionCard, { type DisplayProposal, type ProjectionLink } from './ProjectionCard';
+import type { MusicState } from '../../projection/musicLink';
 
 type Props = {
   visible?: boolean;
@@ -18,6 +19,7 @@ type Props = {
   loop: { start: number; end: number } | null;
   fourCounts: FourCount[];
   getDebug?: () => PlaybackDebug;
+  getMusic?: () => MusicState | null;
   saveRevision: number;
   missionTitle?: string;
   canRecord: boolean;
@@ -58,6 +60,7 @@ export default function WebcamControls(props: Props) {
         loop={props.loop}
         fourCounts={props.fourCounts}
         getDebug={props.getDebug}
+        getMusic={props.getMusic}
         saveRevision={props.saveRevision}
         missionTitle={props.missionTitle}
         onMovementSample={props.onMovementSample}

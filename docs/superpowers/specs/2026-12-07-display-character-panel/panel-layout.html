@@ -1,0 +1,99 @@
+<h2>오른쪽 레이어 패널: 화면 위에 띄울까, 화면을 옆으로 밀까</h2>
+<p class="subtitle">워치에서 레이어를 바꾸면 바로 패널에 반영돼요. 춤추는 사람이 떨어져서 보는 화면이라 글자와 막대를 크게 잡았어요. 레이어가 많으면 목록만 스크롤되고, 아래 카메라 칸은 늘 보여요. 맨 아래는 접었을 때 모습이에요.</p>
+
+<style>
+  .lp-frame{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;border-radius:10px;container-type:inline-size;
+    background:radial-gradient(ellipse at 50% 50%,#282244 0%,#221d3d 40%,#1e1936 70%,#1a1730 100%)}
+  .lp-stage{position:absolute;inset:0;transform-origin:0 50%}
+  .lp-stage svg{position:absolute;inset:0;width:100%;height:100%}
+  .lp-ghost{position:absolute;width:4.4%;left:24%;top:36%;opacity:.85;filter:drop-shadow(0 0 .6cqw #e9e4ff88)}
+  .lp-panel{position:absolute;top:0;right:0;bottom:0;width:24%;display:flex;flex-direction:column;gap:1.1cqw;padding:1.4cqw;box-sizing:border-box;
+    color:#f1eeff;font-family:Manrope,system-ui,sans-serif}
+  .lp-over .lp-panel{background:#1b1733cc;backdrop-filter:blur(6px);border-left:1px solid #ffffff1a}
+  .lp-push .lp-panel{background:#17142c;border-left:1px solid #ffffff14}
+  .lp-head{display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:1.7cqw}
+  .lp-fold{font-size:1.4cqw;opacity:.7;border:1px solid #ffffff30;border-radius:.6cqw;padding:.1cqw .7cqw}
+  .lp-song{font-size:1.15cqw;opacity:.8;line-height:1.35}
+  .lp-song b{font-size:1.3cqw;opacity:1;display:block}
+  .lp-list{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:.75cqw;position:relative}
+  .lp-list::after{content:"";position:absolute;left:0;right:0;bottom:0;height:3cqw;background:linear-gradient(#0000,var(--lp-fade))}
+  .lp-over .lp-list{--lp-fade:#1b1733}.lp-push .lp-list{--lp-fade:#17142c}
+  .lp-row{display:grid;grid-template-columns:1cqw 1fr auto;align-items:center;column-gap:.7cqw;row-gap:.3cqw;font-size:1.3cqw}
+  .lp-dot{width:1cqw;height:1cqw;border-radius:50%}
+  .lp-val{font-variant-numeric:tabular-nums;opacity:.85}
+  .lp-bar{grid-column:2/4;height:.75cqw;border-radius:1cqw;background:#ffffff18;position:relative;overflow:hidden}
+  .lp-bar i{position:absolute;left:0;top:0;bottom:0;border-radius:1cqw}
+  .lp-bar s{position:absolute;top:0;bottom:0;left:66.6%;width:1px;background:#ffffff60}
+  .lp-row.off{opacity:.38}.lp-row.off .lp-name{text-decoration:line-through}
+  .lp-chip{font-size:1cqw;border:1px solid #ffffff50;border-radius:1cqw;padding:0 .6cqw;margin-left:.5cqw}
+  .lp-cam{flex:none;border-radius:.9cqw;overflow:hidden;background:#0d0b18;position:relative;aspect-ratio:4/3}
+  .lp-cam svg{position:absolute;inset:0;width:100%;height:100%}
+  .lp-camnote{flex:none;font-size:1.1cqw;display:flex;align-items:center;gap:.6cqw;opacity:.9}
+  .lp-camnote i{width:.9cqw;height:.9cqw;border-radius:50%;background:#7ee2b8}
+  .lp-tab{position:absolute;right:0;top:50%;transform:translateY(-50%);background:#1b1733e6;color:#f1eeff;border:1px solid #ffffff22;border-right:0;
+    border-radius:1cqw 0 0 1cqw;padding:1.2cqw .7cqw;font:700 1.3cqw/1.2 Manrope,system-ui,sans-serif;writing-mode:vertical-rl}
+  .lp-cap{font-size:13px;opacity:.75;margin:8px 0 2px}
+</style>
+
+<template id="lp-panel-tpl">
+  <aside class="lp-panel">
+    <div class="lp-head"><span>음악 레이어</span><span class="lp-fold">접기 ›</span></div>
+    <div class="lp-song"><b>Midnight Run</b>재생 중 1:24 · 전체 볼륨 80%</div>
+    <div class="lp-list"></div>
+    <div class="lp-cam">
+      <svg viewBox="0 0 120 90" aria-hidden="true">
+        <rect width="120" height="90" fill="#141126"/>
+        <g stroke="#cdacd9" stroke-width="1.6" stroke-linecap="round" fill="none">
+          <path d="M60 22 L60 46 M60 27 L48 35 L42 26 M60 27 L73 33 L81 24 M60 46 L52 60 L50 76 M60 46 L69 60 L73 76"/>
+        </g>
+        <circle cx="60" cy="16" r="5" fill="none" stroke="#cdacd9" stroke-width="1.6"/>
+        <g fill="#8e88d8"><circle cx="48" cy="35" r="1.6"/><circle cx="42" cy="26" r="1.6"/><circle cx="73" cy="33" r="1.6"/><circle cx="81" cy="24" r="1.6"/>
+          <circle cx="52" cy="60" r="1.6"/><circle cx="50" cy="76" r="1.6"/><circle cx="69" cy="60" r="1.6"/><circle cx="73" cy="76" r="1.6"/></g>
+      </svg>
+    </div>
+    <div class="lp-camnote"><i></i>몸 전체가 잘 보여요</div>
+  </aside>
+</template>
+
+<div class="options">
+  <div class="option selected" data-choice="over" onclick="toggleSelect(this)">
+    <div class="letter">A</div>
+    <div class="content"><h3>화면 위에 띄우기</h3><p>8과 캐릭터는 그대로 두고, 패널이 반투명하게 오른쪽을 덮어요. 캐릭터가 오른쪽 끝을 돌 때 패널 뒤로 살짝 비쳐요.</p>
+      <div class="lp-frame lp-over" data-panel></div></div>
+  </div>
+  <div class="option" data-choice="push" onclick="toggleSelect(this)">
+    <div class="letter">B</div>
+    <div class="content"><h3>화면을 옆으로 밀기</h3><p>패널을 열면 8과 궤도가 조금 작아지며 왼쪽으로 비켜나요. 캐릭터가 가려지는 곳은 없지만 8이 약 4분의 3 크기가 돼요.</p>
+      <div class="lp-frame lp-push" data-panel></div></div>
+  </div>
+</div>
+<p class="lp-cap">접었을 때 (A, B 같음): 오른쪽 끝에 작은 손잡이만 남아요</p>
+<div class="lp-frame" id="lp-folded" style="max-width:520px"></div>
+
+<script>
+(() => {
+  const LAYERS = [
+    ['보컬', '#9550A5', 100, ''], ['드럼', '#A46964', 120, ''], ['베이스', '#AE19C1', 90, '음소거'],
+    ['기타', '#9B699A', 60, ''], ['신스', '#7B62B0', 80, ''], ['현악', '#BC4B98', 40, ''], ['피아노', '#6877B1', 100, ''],
+  ];
+  const stageSvg = (d) => `<svg viewBox="0 0 1280 720" aria-hidden="true">
+    <path d="${d}" fill="#8e88d8" fill-rule="evenodd" opacity=".95"/>
+    <ellipse cx="652.5" cy="390" rx="491.5" ry="56" transform="rotate(-18.18 652.5 390)" fill="none" stroke="#ffffff" stroke-opacity=".08" stroke-dasharray="4 8"/>
+  </svg><img class="lp-ghost" src="/files/character-body.svg" alt="">`;
+  const rows = LAYERS.map(([name, color, vol, state]) => `<div class="lp-row${state ? ' off' : ''}">
+      <span class="lp-dot" style="background:${color}"></span>
+      <span><span class="lp-name">${name}</span>${state ? `<span class="lp-chip">${state}</span>` : ''}</span>
+      <span class="lp-val">${state ? '0%' : vol + '%'}</span>
+      <span class="lp-bar"><i style="width:${state ? 0 : vol / 1.5}%;background:${color}"></i><s></s></span>
+    </div>`).join('');
+  fetch('/files/eight-d.json').then(r => r.json()).then(({ d }) => {
+    for (const f of document.querySelectorAll('[data-panel]')) {
+      const push = f.classList.contains('lp-push');
+      f.innerHTML = `<div class="lp-stage" style="${push ? 'transform:scale(.76)' : ''}">${stageSvg(d)}</div>`;
+      f.appendChild(document.getElementById('lp-panel-tpl').content.cloneNode(true));
+      f.querySelector('.lp-list').innerHTML = rows;
+    }
+    document.getElementById('lp-folded').innerHTML = `<div class="lp-stage">${stageSvg(d)}</div><span class="lp-tab">‹ 음악 레이어</span>`;
+  });
+})();
+</script>
