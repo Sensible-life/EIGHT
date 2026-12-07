@@ -1,7 +1,7 @@
 // Source-owned shadcn / React Native Reusables composition, with native styles.
-import { Pressable, StyleSheet, type PressableProps } from 'react-native';
+import { Pressable, StyleSheet, useWindowDimensions, type PressableProps } from 'react-native';
 import { C } from '../../theme';
-import { TextStyleContext, fonts } from './text';
+import { TextStyleContext } from './text';
 
 type ButtonVariant = 'default' | 'secondary' | 'outline' | 'ghost';
 export type ButtonProps = PressableProps & { variant?: ButtonVariant };
@@ -31,12 +31,14 @@ export function Button({
   accessibilityState,
   ...props
 }: ButtonProps) {
+  const { width } = useWindowDimensions();
+  const scale = Math.min(width, 560) / 402;
   return (
     <TextStyleContext.Provider
       value={{
         color: variant === 'default' ? '#FFF' : C.accent,
-        fontFamily: fonts.semibold,
-        fontSize: 14,
+        fontFamily: 'Manrope-SemiBold',
+        fontSize: 15 * scale,
         flexShrink: 1,
         textAlign: 'center',
       }}
@@ -48,6 +50,7 @@ export function Button({
         disabled={disabled}
         style={(state) => [
           base.root,
+          { borderRadius: 16 * scale, minHeight: Math.max(44, 52 * scale), paddingHorizontal: 16 * scale },
           variants[variant],
           { opacity: disabled ? 0.4 : state.pressed ? 0.75 : 1 },
           typeof style === 'function' ? style(state) : style,

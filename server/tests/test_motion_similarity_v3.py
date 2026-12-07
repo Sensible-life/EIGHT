@@ -28,3 +28,23 @@ class SimilarityProtocol(unittest.TestCase):
         self.assertTrue(valid_motion_windows([value]))
         value['videoTimes'][2]=-1
         self.assertFalse(valid_motion_windows([value]))
+
+class SimilarityV5Protocol(unittest.TestCase):
+    def test_v5_bilateral_gate_does_not_average_away_a_wrong_limb(self):
+        from app.display.protocol import summarize_repetition
+        from tests.test_repetition_evidence import match, packet
+        counts=SimilarityProtocol().counts()
+        value=packet([dict(match('arm_l',.99),counts=counts),dict(match('arm_r',.2),counts=counts)])
+        value.update(version=5,method='beat_aligned_kinematics_v5')
+        parsed=parse_repetition(value)
+        self.assertIsNotNone(parsed)
+        self.assertFalse(summarize_repetition(parsed)['arms']['similar'])
+
+    def test_group_evidence_is_preserved_and_consistent(self):
+        from tests.test_intervention_eligibility import summary
+        value=summary();m=value['groups'][0]['matches'][0]
+        m.update(part='arm_l',currentPart='arm_l',mirrored=False,similarity=.65,
+                 comparedParts=[dict(part='arm_l',currentPart='arm_l',similarity=.8),dict(part='arm_r',currentPart='arm_r',similarity=.65)])
+        self.assertEqual(len(parse_timeline_repetition(value)['groups'][0]['matches'][0]['comparedParts']),2)
+        m['comparedParts'][1]['part']='arm_l'
+        self.assertIsNone(parse_timeline_repetition(value),'mixed reflection modes are rejected')

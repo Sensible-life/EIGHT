@@ -15,7 +15,7 @@ import { useLibrary } from '../state/LibraryProvider';
 import { useDevice } from '../state/DeviceProvider';
 import { C } from '../theme';
 import { ActionButton } from '../components/shared/ActionButton';
-import { Page } from '../components/layout/Page';
+import { WorkspacePage } from '../features/workspace/design';
 import { ui } from '../ui/styles';
 import { SectionTitle } from '../components/shared/SectionTitle';
 import { SettingsItem } from '../components/shared/SettingsItem';
@@ -101,7 +101,7 @@ export default function SettingsScreen() {
     }
   };
   return (
-    <Page>
+    <WorkspacePage>
       <SectionTitle title="Your devices" detail="Connections and permissions" />
       <SettingsItem title="Devices" detail="Watch · camera · audio" icon="hardware-chip-outline">
         <Text style={ui.h3}>Galaxy Watch</Text>
@@ -222,6 +222,6 @@ export default function SettingsScreen() {
           {status}
         </Text>
       )}
-    </Page>
+    </WorkspacePage>
   );
 }

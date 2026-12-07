@@ -40,6 +40,7 @@ class Observation:
     parts: dict | None = None
     space: dict | None = None
     repetition: dict | None = None  # bounded score summary, no raw pose or video
+    historical_profile: dict | None = None  # explicitly selected synthetic debug history, never actual practice
 
 
 @dataclass(frozen=True)

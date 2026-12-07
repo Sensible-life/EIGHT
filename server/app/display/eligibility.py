@@ -75,6 +75,18 @@ def parse_timeline_repetition(value):
             if 'counts' in match and not valid_counts(match['counts']): return None
             entry = {k: match[k] for k in ('motifId', 'part', 'currentPart', 'mirrored', 'similarity', *times)}
             if 'counts' in match: entry['counts'] = [dict(c) for c in match['counts']]
+            if 'comparedParts' in match:
+                paired = match['comparedParts']
+                if not isinstance(paired, list) or not 1 <= len(paired) <= 2: return None
+                seen = set()
+                for pair in paired:
+                    if not isinstance(pair, dict) or set(pair) != {'currentPart','part','similarity'}: return None
+                    if pair['currentPart'] not in PARTS or pair['part'] not in PARTS or not _num(pair['similarity'],0,1): return None
+                    if pair['currentPart'] in seen or pair['currentPart'][:3] != pair['part'][:3]: return None
+                    if (pair['currentPart'] != pair['part']) != match['mirrored']: return None
+                    seen.add(pair['currentPart'])
+                if abs(min(p['similarity'] for p in paired) - match['similarity']) > .002: return None
+                entry['comparedParts'] = [dict(p) for p in paired]
             matches.append(entry)
         clean.append({**{k: group[k] for k in ('group', 'occurrences', 'videos', *times)}, 'observedParts': list(group['observedParts']), 'matches': matches})
     out = {k: value[k] for k in ('version', 'status', 'revision', 'threshold', 'requiredOccurrences', 'minDistanceCounts', 'candidate')}

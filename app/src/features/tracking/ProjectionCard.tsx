@@ -1,3 +1,6 @@
+import { layerAlignmentReport } from '../../analysis/layerPresentation';
+import { useLayerAnalyses } from '../../analysis/LayerAnalysisProvider';
+import { buildDecisionContext, mergeDecisionFeedback, validDecisionFeedback } from '../../analysis/decisionContext';
 import { Text } from '../../components/ui/text';
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { Pressable, View } from 'react-native';
@@ -113,11 +116,16 @@ export default function ProjectionCard({
   onVideo?: (event: WebcamVideoEvent) => void;
   linkRef?: Ref<ProjectionLink>;
 }) {
-  const { data } = useLibrary();
+  const { data, updateExtras } = useLibrary();
+  const allLayerAnalyses = useLayerAnalyses();
+  const layerAnalysis = allLayerAnalyses[projectId];
   const evidenceMotifs = useRef(data.extras?.motifs ?? []);
   useEffect(() => { evidenceMotifs.current = (data.extras?.motifs ?? []).filter(m => m.projectId === projectId); }, [data.extras?.motifs, projectId]);
   const evidenceBusy = useRef(false);
   const historyRef = useRef<{
+    projectId?: string;
+    sessionId?: string;
+    availableLayers?: string[];
     projectUsage?: Record<string, number>;
     overallUsage?: Record<string, number>;
     timelineUsage: ReturnType<typeof timelineRecordedUsage>;
@@ -126,12 +134,14 @@ export default function ProjectionCard({
   useEffect(() => {
     const past = data.sessions.filter((session) => session.id !== sessionId);
     historyRef.current = {
+      projectId, sessionId,
+      availableLayers: Object.keys(data.extras?.layerRhythms?.find(r => r.projectId === projectId)?.features.stems ?? {}),
       projectUsage: usageHistory(past.filter((session) => session.projectId === projectId)),
       overallUsage: usageHistory(past),
       timelineUsage: timelineRecordedUsage(data.extras?.motifs ?? [], data.extras?.timelines.find(t=>t.projectId===projectId)?.clips ?? [], projectId),
       interventionAttempts: takeAttempts(data.sessions.find(session=>session.id===sessionId)?.practiceEvents ?? []),
     };
-  }, [data.sessions, data.extras?.motifs, data.extras?.timelines, projectId, sessionId]);
+  }, [data.sessions, data.extras?.motifs, data.extras?.timelines, data.extras?.layerRhythms, projectId, sessionId]);
   const [enabled, setEnabled] = useState(true),
     [status, setStatus] = useState('');
   const [room] = useState(displayRoom); // the same room every session: the display page can stay open
@@ -149,6 +159,24 @@ export default function ProjectionCard({
   useEffect(() => { musicCallback.current = getMusic; }, [getMusic]);
   const socketRef = useRef<WebSocket | null>(null),
     agentCallback = useRef(onAgent);
+  const layerPacket = useRef('');
+  const decisionPacket = useRef('');
+  const persistFeedback = useRef(updateExtras);
+  useEffect(() => { persistFeedback.current = updateExtras; }, [updateExtras]);
+  useEffect(() => {
+    const encoded = JSON.stringify({type:'decision_context',value:buildDecisionContext(data,projectId,allLayerAnalyses)});
+    if(encoded===decisionPacket.current)return;
+    decisionPacket.current=encoded;
+    if(socketRef.current?.readyState===WebSocket.OPEN)socketRef.current.send(encoded);
+  }, [data, projectId, allLayerAnalyses]);
+  useEffect(() => {
+    layerPacket.current = JSON.stringify({type:'layer_alignment', value:{
+      version:1, projectId, revision:layerAnalysis?.revision ?? 'pending',
+      ...layerAlignmentReport(layerAnalysis ? [layerAnalysis] : [], data.extras?.timelines.some(t => t.projectId === projectId) ? 1 : 0),
+      windows:(layerAnalysis?.windows ?? []).slice(-6).map(({part,start,end,sourceStart,sourceEnd,confirmed,status,reason,margin,scores,basis,mixKnownFraction}) => ({part,start,end,sourceStart,sourceEnd,confirmed,status,reason,margin,scores,basis,mixKnownFraction})),
+    }});
+    if (socketRef.current?.readyState === WebSocket.OPEN) socketRef.current.send(layerPacket.current);
+  }, [layerAnalysis, projectId, data.extras?.timelines]);
   // The newest take compared with the other videos on this project's timeline (diagnostic for the Inspector).
   // Sent only when the timeline or a take changes, in its own message: it does not fit the 4×/s packet.
   const repetition = useRef<RepetitionState>({ revision: '', value: null, sent: false });
@@ -260,6 +288,8 @@ export default function ProjectionCard({
     const musicLink = createMusicLink(); // a new connection starts again from rev 1
     socket.onopen = () => {
       setStatus('Connected to server. Open a display address to view.');
+      if (layerPacket.current) socket.send(layerPacket.current);
+      if (decisionPacket.current) socket.send(decisionPacket.current);
       repetition.current.sent = false; // a new connection starts without the comparison
       sendRepetition(socket, repetition.current);
     };
@@ -308,6 +338,14 @@ export default function ProjectionCard({
           });
           return;
         }
+        if (validDecisionFeedback(packet.decisionFeedback)) {
+          const feedback=packet.decisionFeedback;
+          persistFeedback.current(e=>{
+            const next=mergeDecisionFeedback(e.decisionFeedback??[],feedback);
+            return next===e.decisionFeedback ? e : {...e,decisionFeedback:next};
+          });
+        }
+        if (packet.type === 'study_state' || packet.type === 'intervention_decision') return;
         const proposal = packet?.agent?.proposal;
         if (packet.type === 'manual_intervention') {
           if (manualProposal.current && (packet.agent?.state === 'accepted' || packet.agent?.state === 'dismissed'))

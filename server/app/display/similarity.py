@@ -1,7 +1,7 @@
 """Bounded, beat-aligned comparison diagnostics. Scores are not probabilities."""
 import math
 
-METHOD = 'beat_aligned_kinematics_v4'
+METHOD = 'beat_aligned_kinematics_v5'
 
 def valid_counts(value):
     def number(x, low, high):

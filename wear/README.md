@@ -83,6 +83,30 @@ Record 탭의 Record / Stop recording은 폰의 촬영 명령을 사용하며 `R
 Mixer 탭의 좌우 화살표로 Master, 각 레이어, Haptics 페이지를 선택합니다. 촬영 중에는 Mixer에서도 Record 탭에 REC가 표시됩니다. 슬라이더, −/+ 10%, M(음소거), S(솔로)를 지원하며 좁은 화면에서는 버튼 줄을 가로로 스크롤할 수 있습니다. 제안이 오면 선택한 페이지 위에 표시됩니다. 폰의 믹서 상태를 5초 동안 받지 못하면 제어가 비활성화됩니다.
 
 
-### Playback page (2026-12-01)
+### Player / Loop controls (2026-12-07)
 
-In **Mixer**, the first page is **Playback**: play/pause, ±5 seconds, Set A / Set B and Clear loop. The phone must be in an open practice session. Record remains a separate tab. Recording locks seeking and loop editing; pause stops the active take. Update both the phone JavaScript and the watch APK for `controlsVersion: 3`. Commands carry the mixer session ID, so controls from an old session are discarded.
+- Player와 Loop는 같은 진행 막대를 공유합니다. 막대 이외 영역을 좌우로 스와이프하거나 하단 화살표를 눌러 페이지를 바꿉니다. 제목/시간 영역과 하단 컨트롤만 바뀝니다.
+- 진행 막대를 터치하거나 드래그하면 선택한 원곡 시각으로 이동합니다. 드래그 중에는 미리보기만 하고 손을 뗄 때 탐색 명령을 한 번 전송합니다. ±5초 버튼은 UI에서 제거했습니다.
+- Loop에서 원하는 위치로 이동한 뒤 Set A, 다시 이동한 뒤 Set B를 누릅니다. 촬영 중에는 탐색·구간 변경·배속 변경이 잠깁니다.
+- 배속 버튼은 0.5 / 0.75 / 1 / 1.25 / 1.5×를 순환합니다. `setRate`와 `seek` 명령은 절대값을 보내며 폰은 같은 응답의 명령을 순차 처리합니다. 배속이 폰에서 확인되기 전에는 `…` 표시, 5초 동안 확인되지 않으면 안내를 표시합니다.
+- 앱의 스와이프 종료를 비활성화했습니다. 뒤로/홈 하드웨어 버튼으로 나갈 수 있습니다. 이 설정은 음악 탐색과 페이지 스와이프가 앱 종료로 처리되는 충돌을 방지합니다. [Android 공식 설정 설명](https://developer.android.com/training/wearables/views/exit#disabling-swipe-to-dismiss).
+- **새 워치 APK 설치 + 최신 폰 JavaScript 새로고침 모두 필요**합니다 (`controlsVersion: 5`). 네이티브 폰 모듈은 변경하지 않았습니다. 워치 APK는 기존과 같은 `build/outputs/apk/debug/LayerLabWatch-debug.apk`에 생성됩니다.
+
+단위 테스트·컴파일까지 확인했으며 원형 화면의 실제 터치와 폰↔워치 통신은 실기기에서 확인해야 합니다.
+
+### Control latency and playback-speed fix (2026-12-07)
+
+`controlsVersion: 6` adds a watch → phone `commands-ready` notification. Commands remain in the session-scoped queue and are consumed once through the existing mixer RPC. The phone polls immediately on notification and publishes the resulting state after 30 ms; the original 500 ms poll remains as a fallback. Rapid notifications are coalesced and never create overlapping mixer requests. The mixer RPC has a separate native coroutine scope so blocking haptic requests cannot occupy its queue.
+
+The phone's Watch controls card shows the last command's RPC round-trip and phone processing time. These exclude time before the RPC and are diagnostic measurements, not guaranteed end-to-end response times.
+
+Android AudioTrack now allocates at least twice its reported minimum buffer, meeting the >1.5× minimum requirement for our maximum playback speed. Pitch remains fixed at 1.0; rejected parameters do not silently switch to pitch-changing playback. A rejected speed change also restores a previously paused output. The observed `arguments out of range` error is consistent with the previous insufficient capacity at speeds above 1×; final confirmation requires testing on the affected phone/audio route.
+
+**Install both rebuilt native APKs**, then reload the phone's development JavaScript:
+
+- Phone: `app/android/app/build/outputs/apk/debug/app-debug.apk`
+- Watch: `wear/build/outputs/apk/debug/LayerLabWatch-debug.apk`
+
+Tests: `node scripts/test-watch-polling.cjs`, `node scripts/test-watch-mixer.cjs`, `node scripts/test-audio.cjs` from `app`; `:stem-mixer:testDebugUnitTest` from `app/android`; `testDebugUnitTest` from `wear`.
+
+References: [AudioTrack playback parameters / buffer size](https://developer.android.com/reference/android/media/AudioTrack#setPlaybackParams(android.media.PlaybackParams)), [MessageClient notifications](https://developers.google.com/android/reference/com/google/android/gms/wearable/MessageClient).

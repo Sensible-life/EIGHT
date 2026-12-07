@@ -5,6 +5,21 @@ from app.display.state import rooms
 from starlette.websockets import WebSocketDisconnect
 
 class ProjectionTest(unittest.TestCase):
+    def test_current_timeline_usage_reaches_display_and_clears_after_removal(self):
+        room = 'aabb11223344ccdd'
+        usage = {'clipCount': 2, 'sampleCount': 40, 'shares': {'arm_l': .75, 'arm_r': .25}}
+        with TestClient(app) as client:
+            with client.websocket_connect(f'/projection/ws/{room}/view') as viewer:
+                with client.websocket_connect(f'/projection/ws/{room}/publish') as phone:
+                    for current in (usage, None):
+                        phone.send_json({'active': False, 'cells': [0.0] * 64,
+                                         'context': {'timelineUsage': current}})
+                        packet = viewer.receive_json()
+                        while 'timelineUsage' not in packet:
+                            packet = viewer.receive_json()
+                        self.assertEqual(packet['timelineUsage'], current)
+                        self.assertFalse(packet['active'])
+
     def test_webcam_record_commands_and_responses(self):
         room = 'abcdef0123456789'
         with TestClient(app) as client:

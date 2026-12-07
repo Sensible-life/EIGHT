@@ -65,6 +65,7 @@ export interface MusicMood {
   sections: { label: string; start: number; end: number; summary: MusicMoodSummary | null }[];
   note: string; error?: string;
 }
+export type LayerRhythm = { version: 1; method: 'spectral_flux_onsets'; stems: Record<string, {t: number; strength: number}[]> };
 export interface Analysis {
   version: number;
   duration: number;
@@ -79,6 +80,7 @@ export interface Analysis {
   accents: Accent[];
   stemEvents: StemEvent[];
   envelope: { rate: number; mix: number[]; stems: Record<string, number[]> };
+  layerRhythm?: LayerRhythm;
   descriptors?: MusicDescriptors | null;
   mood?: MusicMood;
   separation: { model: string; shifts: number; device: string; seconds: number; provider?: SeparationProvider; lalal_mode?: LalalMode; lalal_stems?: LalalStem[] | null; split_vocals?: boolean };
@@ -107,6 +109,7 @@ export const api = {
   },
   jobs: (base: string) => fetch(`${clean(base)}/jobs`).then(r => json<Job[]>(r)),
   job: (base: string, id: string) => fetch(`${clean(base)}/jobs/${id}`).then(r => json<Job>(r)),
+  layerRhythm: (base: string, id: string) => fetch(`${clean(base)}/jobs/${id}/analysis/layer-rhythm`, { method: 'POST' }).then(r => json<LayerRhythm>(r)),
   analysis: (base: string, id: string) => fetch(`${clean(base)}/jobs/${id}/analysis`).then(r => json<Analysis>(r)),
   refreshDescriptors: (base: string, id: string) => fetch(`${clean(base)}/jobs/${id}/analysis/descriptors`, { method: 'POST' }).then(r => json<MusicDescriptors>(r)),
   remove: (base: string, id: string) => fetch(`${clean(base)}/jobs/${id}`, { method: 'DELETE' }).then(r => json<{ ok: boolean }>(r)),

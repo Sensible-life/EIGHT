@@ -1,7 +1,7 @@
 import { $ } from './dom.js';
 
 /** A manual suggestion remains visible across quiet frames and camera/model failures. */
-export function createIntervention({ send, showGuide, getAutomatic, getWords }) {
+export function createIntervention({ send, showGuide, getAutomatic, getWords, allowTrigger = () => true }) {
   let agent = null,
     connected = false,
     busy = false,
@@ -13,7 +13,7 @@ export function createIntervention({ send, showGuide, getAutomatic, getWords }) 
 
   function render() {
     const words = getWords();
-    trigger.disabled = !connected || busy || agent?.state === 'paused';
+    trigger.disabled = !connected || busy || agent?.state === 'paused' || !allowTrigger();
     trigger.textContent = agent?.proposal ? words.anotherIdea : words.intervention;
     const proposal = agent?.proposal;
     reasonButton.classList.toggle('hidden', !proposal?.reason);

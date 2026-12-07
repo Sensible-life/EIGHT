@@ -15,7 +15,7 @@ const LABEL: Record<TakeItem['status'], string> = {
  * Webcam takes of this session, newest first. Takes save themselves in the background; this only shows how far
  * each one got, lets a failed save try again, and removes a take (a saved one leaves the timeline as it was).
  */
-export function TakeList({ takes, onRetry, onRemove }: { takes: TakeItem[]; onRetry: (id: string) => void; onRemove: (id: string) => void }) {
+export function TakeList({ takes, onRetry, onRemove, onReview }: { onReview?: (id: string) => void; takes: TakeItem[]; onRetry: (id: string) => void; onRemove: (id: string) => void }) {
   if (!takes.length) return null;
   return (
     <View style={{ gap: 8, marginTop: 14 }} accessibilityLiveRegion="polite">
@@ -35,6 +35,7 @@ export function TakeList({ takes, onRetry, onRemove }: { takes: TakeItem[]; onRe
               </Text>
               <Text style={{ color, fontSize: 11 }} numberOfLines={2}>{take.message ?? LABEL[take.status]}</Text>
             </View>
+            {take.status === 'saved' && take.motifId && onReview && <Pressable accessibilityRole="button" accessibilityLabel="Review video with music" onPress={() => onReview(take.id)} style={{minHeight:44,justifyContent:'center',paddingHorizontal:10}}><Text style={{color:C.accent,fontSize:12}}>Review</Text></Pressable>}
             {take.status === 'failed' && take.canRetry && (
               <Pressable accessibilityRole="button" onPress={() => onRetry(take.id)} hitSlop={8} style={{ paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, backgroundColor: C.cardHi }}>
                 <Text style={{ color: C.accent, fontSize: 11 }}>Retry</Text>

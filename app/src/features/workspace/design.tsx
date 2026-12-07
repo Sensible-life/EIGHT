@@ -1,13 +1,14 @@
+import { C } from '../../theme';
 import type { PropsWithChildren, ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Text } from '../../components/ui/text';
 import { WorkspaceAsset, type WorkspaceAssetName } from './WorkspaceAsset';
-export const workspaceColors = { purple: '#705DF9', pale: '#EBE8FF', wash: '#F5F2FF', border: '#D7D1FF', text: '#222222', sub: '#606161' };
+export const workspaceColors = { purple: C.accent, pale: C.cardHi, wash: C.bg, border: C.line, text: C.text, sub: C.sub };
 export function useWorkspaceScale() { const { width } = useWindowDimensions(); return Math.min(width, 560) / 402; }
 export function WorkspacePage({ children, footer }: PropsWithChildren<{ footer?: ReactNode }>) {
   const scale = useWorkspaceScale();
   return <View style={{ flex: 1, backgroundColor: '#FFF' }}>
-    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 32 * scale, paddingVertical: 24 * scale, gap: 24 * scale }}>{children}</ScrollView>
+    <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 32 * scale, paddingVertical: 24 * scale, gap: 24 * scale }}>{children}</ScrollView>
     {footer && <View style={{ paddingHorizontal: 32 * scale, paddingBottom: 24 * scale, paddingTop: 8 * scale }}>{footer}</View>}
   </View>;
 }

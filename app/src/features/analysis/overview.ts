@@ -1,3 +1,8 @@
+import { summarizeLayerAlignment, type TimelineLayerAnalysis } from '../../analysis/timelineLayerAlignment';
+import { timelineRecordedUsage } from '../../analysis/recordedUsage';
+import { timelineLayerUsage } from '../../analysis/timelineLayers';
+import type { Motif } from '../../state/extras';
+import type { TimelineClip } from '../../editor/timeline';
 import type { MotionResult } from '../../motion/analyze';
 import type { Session } from '../../state/model';
 import { layerShares, layerSoundShares } from '../../state/model';
@@ -27,34 +32,38 @@ export type MusicSlice = { stem: string; label: string; share: number; color: st
 export type MovementRow = { key: string; label: string; count: number; color: string };
 
 /** Presentation adapter only: tracking thresholds and analysis algorithms remain in tracking/. */
-export function analysisOverview(sessions: Session[], latest?: MotionResult) {
-  const tracking = trackingInsights(sessions.map((session) => session.tracking));
-  const moves = moveInsights(sessions.map((session) => session.tracking));
-  const shares = tracking
+export type TimelineAnalysisSource = { motifs: Motif[]; clips: TimelineClip[]; projectId: string };
+export function analysisOverview(sessions: Session[], latest?: MotionResult, timeline?: TimelineAnalysisSource, aligned?: TimelineLayerAnalysis[]) {
+  const timelineBody = timeline && timelineRecordedUsage(timeline.motifs, timeline.clips, timeline.projectId);
+  const tracking = timeline ? null : trackingInsights(sessions.map((session) => session.tracking));
+  const moves = timeline ? null : moveInsights(sessions.map((session) => session.tracking));
+  const shares: BodyShares = timeline ? { ...EMPTY, ...timelineBody?.shares } : tracking
     ? fromSegments(tracking.segments)
     : latest
       ? fromStudio(latest.body)
       : EMPTY;
   const percents = wholePercents(shares);
-  const bodyAvailable = !!tracking || !!latest;
+  const bodyAvailable = timeline ? !!timelineBody : !!tracking || !!latest;
   const mostUsed =
     BODY_PARTS.filter((part) => (shares[part] ?? 0) > 0).sort(
       (a, b) => (shares[b] ?? 0) - (shares[a] ?? 0),
     )[0] ?? null;
   const upperLead: BodyPart | null =
-    bodyAvailable && (shares.arm_l ?? 0) + (shares.arm_r ?? 0) > 0
+    bodyAvailable && shares.arm_l !== null && shares.arm_r !== null && shares.arm_l + shares.arm_r > 0
       ? (shares.arm_l ?? 0) >= (shares.arm_r ?? 0)
         ? 'arm_l'
         : 'arm_r'
       : null;
   const legLead: BodyPart | null =
-    bodyAvailable && Math.abs((shares.leg_l ?? 0) - (shares.leg_r ?? 0)) > 0.005
+    bodyAvailable && shares.leg_l !== null && shares.leg_r !== null && Math.abs(shares.leg_l - shares.leg_r) > 0.005
       ? (shares.leg_l ?? 0) > (shares.leg_r ?? 0)
         ? 'leg_l'
         : 'leg_r'
       : null;
-  const measuredLayers = layerSoundShares(sessions);
-  const layers = (measuredLayers ?? layerShares(sessions)).filter((item) => item.seconds > 0);
+  const measuredLayers = timeline ? null : layerSoundShares(sessions);
+  const listeningLayers = (timeline ? timelineLayerUsage(timeline.motifs, timeline.clips, timeline.projectId) : measuredLayers ?? layerShares(sessions)).filter((item) => item.seconds > 0);
+  const alignment = aligned ? summarizeLayerAlignment(aligned) : null;
+  const layers = alignment?.layers ?? listeningLayers;
   const colors = ['#9E91FF', '#FF8AFF', '#8597F4'];
   const music: MusicSlice[] = layers.slice(0, 3).map((item, i) => ({
     stem: item.stem,
@@ -94,13 +103,16 @@ export function analysisOverview(sessions: Session[], latest?: MotionResult) {
   const leadingMovement = movements.find((row) => row.count > 0) ?? null;
   return {
     bodyAvailable,
-    sourceLabel: !tracking && latest?.source === 'sample' ? 'Sample analysis' : null,
+    sourceLabel: timeline ? `Current timeline · ${timeline.clips.length} clips · ${timelineBody?.sampleCount ?? 0} motion samples · unobserved parts excluded` : !tracking && latest?.source === 'sample' ? 'Sample analysis' : null,
     shares,
     percents,
     mostUsed,
     upperLead,
     legLead,
     music,
+    layers,
+    listeningLayers,
+    alignment,
     musicMeasured: measuredLayers !== null,
     movements,
     movesAvailable: !!moves,

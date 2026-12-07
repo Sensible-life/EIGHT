@@ -203,7 +203,7 @@ export default function HomeDashboardScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Explore other dancers' videos"
-              onPress={() => router.push({ pathname: '/mission', params: { view: 'explore' } })}
+              onPress={() => router.push('/explore')}
               style={[
                 s.tile,
                 {

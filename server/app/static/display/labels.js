@@ -46,13 +46,16 @@ export function createLabels({ getWords, isVisible }) {
     $('labels').append(group);
     LABEL[name] = { group, line, texts, g };
   }
-  function drawLabels(parts, space, lacking, force = false) {
+  function drawLabels(parts, space, lacking, force = false, timelineUsage = undefined) {
+    // An explicitly empty timeline must not fall back to the live dancer.
+    const timeline = timelineUsage !== undefined;
     if (!isVisible()) return; // hidden: nothing to draw (turning them on draws them)
     const w = getWords();
     for (const [name, { group, line, texts, g }] of Object.entries(LABEL)) {
       const p = parts?.[name],
-        known = typeof p?.kind === 'string',
-        lack = lacking.includes(name);
+        known = !timeline && typeof p?.kind === 'string',
+        share = timelineUsage?.shares?.[name],
+        lack = !timeline && lacking.includes(name);
       let changed = force;
       const put = (el, text) => {
         if (el.textContent !== text) {
@@ -63,7 +66,7 @@ export function createLabels({ getWords, isVisible }) {
       put(texts.name, w.names[name] + (lack ? ` · ${w.lessUsed}` : ''));
       put(
         texts.kind,
-        !p
+        timeline ? (Number.isFinite(share) ? `${(share * 100).toFixed(1)}%` : '—') : !p
           ? '—'
           : known
             ? (w.kinds[p.kind] ?? '?') +
@@ -74,7 +77,7 @@ export function createLabels({ getWords, isVisible }) {
       );
       put(
         texts.detail,
-        known && p.kind !== 'hold'
+        timeline ? 'Project timeline' : known && p.kind !== 'hold'
           ? [w.speed[p.speed], w.size[p.size], w.texture[p.texture], w.timing[p.timing]]
               .filter(Boolean)
               .join(' · ')
@@ -83,17 +86,17 @@ export function createLabels({ getWords, isVisible }) {
       if (texts.space)
         put(
           texts.space,
-          space
+          !timeline && space
             ? [w.zone[space.zone], w.level[space.level], w.depth[space.depth]]
                 .filter(Boolean)
                 .join(' · ')
             : '',
         );
       if (texts.lack) {
-        const other = lacking.map((t) => w.targets[t]).filter(Boolean);
+        const other = (timeline ? [] : lacking).map((t) => w.targets[t]).filter(Boolean);
         put(texts.lack, other.length ? w.lackPrefix + other.join(' · ') : '');
       }
-      group.classList.toggle('unseen', !!p && !known);
+      group.classList.toggle('unseen', timeline ? !Number.isFinite(share) : !!p && !known);
       group.classList.toggle('hold', known && p.kind === 'hold');
       group.classList.toggle('lacking', lack);
       if (!changed) continue;

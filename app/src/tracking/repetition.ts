@@ -1,7 +1,8 @@
+import { compareRecordedWindows } from './compareWindows';
 import type { PoseFrame } from './types';
 import type { FourCount } from './fourCount';
-import { motionWindowSimilarity, MOTION_SIMILARITY_METHOD, type CountComparison } from './motionSimilarity';
-export { motionWindowSimilarity, MOTION_SIMILARITY_METHOD } from './motionSimilarity';
+import { MOTION_SIMILARITY_METHOD, type CountComparison } from './motionSimilarity';
+export { motionWindowSimilarity, MOTION_SIMILARITY_METHOD, repetitionRelation } from './motionSimilarity';
 
 type Part = 'arm_l' | 'arm_r' | 'leg_l' | 'leg_r';
 type Point = number[];
@@ -22,21 +23,18 @@ const threshold = .5;
 export const REPETITION_THRESHOLD = threshold;
 /** A saved take keeps up to this many four-count windows (about 80 s of four limbs at 120 BPM). */
 export const MAX_RECORDED_WINDOWS = 160;
-export function repetitionRelation(score: number, amplitudeRatio: number): RepeatMatch['relation'] {
-  return score >= threshold ? (amplitudeRatio < .75 || amplitudeRatio > 1.33 ? 'variation_candidate' : 'same_candidate') : 'different';
-}
 /** Average only scores comparing the same two windows. Never treat missing limbs as zero. */
 export function summarizeRepetition(matches: RepeatMatch[]) {
   const summarize = (prefix: 'arm_' | 'leg_') => {
   const groups = new Map<string, RepeatMatch[]>();
   for (const match of matches.filter(m=>m.part.startsWith(prefix))) {
-    const key = [match.previous.start, match.previous.end, match.current.start, match.current.end].join(':');
+    const key = [match.previous.start, match.previous.end, match.current.start, match.current.end, match.mirrored].join(':');
     const group = groups.get(key) ?? []; group.push(match); groups.set(key, group);
   }
   const group = [...groups.values()].sort((a,b)=>b.length-a.length || b[0].previous.end-a[0].previous.end)[0];
   if (!group?.length) return null;
   const mean = group.reduce((sum,m)=>sum+m.similarity,0)/group.length;
-  return { meanSimilarity:round(mean), threshold, similar:mean>=threshold, parts:group.map(m=>m.part), mirroredParts:group.filter(m=>m.mirrored).map(m=>m.part), previous:group[0].previous, current:group[0].current };
+  return { meanSimilarity:round(mean), threshold, similar:group.every(m => m.similarity >= threshold), parts:group.map(m=>m.part), mirroredParts:group.filter(m=>m.mirrored).map(m=>m.part), previous:group[0].previous, current:group[0].current };
   };
   const arms = summarize('arm_'), legs = summarize('leg_');
   return arms || legs ? { arms, legs } : null;
@@ -105,28 +103,10 @@ export class RepetitionTracker {
     }
     this.frames.push(frame); // crossing frame lets us interpolate the exact beat boundary
     const start=this.cameraAt(completed.start), end=this.cameraAt(completed.end);
-    for(const part of PARTS) {
-      const segment=this.makeWindow(part,start,end,completed);
-      if (!segment) { this.latest=this.latest.filter(x=>x.part!==part); continue; }
-      let best: { window: Window; score: number; mirror: boolean; posture: number; counts: CountComparison[] } | null=null;
-      for(const old of this.library) {
-        if (old.end > start + .001) continue;
-        const scored=motionWindowSimilarity(segment, old);
-        if(!scored) continue;
-        if(!best || scored.score>best.score) best={window:old,score:scored.score,mirror:scored.mirrored,posture:scored.posture,counts:scored.counts};
-      }
-      this.latest=this.latest.filter(x=>x.part!==part);
-      if(best) {
-        const amplitudeRatio=segment.amplitude/best.window.amplitude;
-        const durationRatio=(end-start)/(best.window.end-best.window.start);
-        this.latest.push({ part, similarity:round(best.score), mirrored:best.mirror,
-          relation:repetitionRelation(best.score, amplitudeRatio),
-          current:{start:round(start),end:round(end),musicStart:completed.start,musicEnd:completed.end}, previous:{start:round(best.window.start),end:round(best.window.end),musicStart:best.window.musicStart,musicEnd:best.window.musicEnd},
-          amplitudeRatio:round(amplitudeRatio),durationRatio:round(durationRatio),postureDistance:round(best.posture),counts:best.counts });
-      }
-      this.library.push(segment);
-      if (this.recorded.length < MAX_RECORDED_WINDOWS) this.recorded.push(segment);
-    }
+    const segments = PARTS.map(part => this.makeWindow(part,start,end,completed)).filter((w): w is Window => !!w);
+    this.latest = compareRecordedWindows(segments, this.library.filter(old => old.end <= start + .001));
+    this.library.push(...segments);
+    this.recorded.push(...segments.slice(0, MAX_RECORDED_WINDOWS - this.recorded.length));
     this.library=this.library.filter(x=>end-x.end<=120).slice(-80);
     this.frames=[lastFrame,frame]; this.boundary=interval; this.status='ready';
   }
@@ -165,7 +145,7 @@ export class RepetitionTracker {
     record('accepted', {amplitude:round(amplitude)});
     return {part,start,end,musicStart:interval.start,musicEnd:interval.end,sampleMusic,sampleCamera,amplitude,initial:first,points:displacement.map(row=>row.map(v=>v/amplitude))};
   }
-  snapshot() { return { version:4, method:MOTION_SIMILARITY_METHOD, threshold, windowCounts:4, status:this.status, matches:this.latest }; }
+  snapshot() { return { version:5, method:MOTION_SIMILARITY_METHOD, threshold, windowCounts:4, status:this.status, matches:this.latest }; }
   /** Copies of this take's windows, rounded so a long take fits one WebSocket message. */
   recordedWindows(): MotionWindow[] { return this.recorded.map(w => ({...w, start:round(w.start), end:round(w.end), musicStart:round(w.musicStart), musicEnd:round(w.musicEnd), amplitude:Math.max(.001, round(w.amplitude)), initial:w.initial.map(round), sampleMusic:w.sampleMusic?.map(round), sampleCamera:w.sampleCamera?.map(round), points:w.points.map(p=>p.map(round))})); }
   debugSnapshot() { return { steps: this.diagnostics.steps, gaps: {...this.diagnostics.gaps}, windows: this.diagnostics.windows.map(w=>({...w})), librarySize:this.library.length, activeFrames:this.frames.length, boundary:this.boundary ? {...this.boundary} : null, minimumMovement:minMove, visibilityThreshold:.6, minimumVisibleFraction:.85, maxInterpolationGapSeconds:.25, normalization:{ arms:'shoulder_width', legs:'hip_width' } }; }

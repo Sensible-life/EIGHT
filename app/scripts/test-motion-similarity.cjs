@@ -60,3 +60,31 @@ assert.equal(pair[0].current.musicStart,8);assert.equal(pair[0].previous.musicSt
 assert.equal(compareRecordedWindows([current],[]).length,0);
 assert.equal(compareRecordedWindows([current],[window({part:'leg_l'})]).length,0);
 console.log('PASS: small timing jitter, isolated outlier and independent two-take comparison');
+
+// Bilateral evidence: the same two four-count windows, one coherent reflection plan.
+{
+ const {compareMotionGroup}=require('./load-ts.cjs')('src/tracking/motionSimilarity.ts');
+ const left=window(), right=window({part:'arm_r',rotation:.35});
+ const oldLeft=window(), oldRight=window({part:'arm_r',rotation:.35});
+ assert.ok(compareMotionGroup([left,right],[oldLeft,oldRight]).score>.999);
+ const differentRight=window({part:'arm_r',rotation:2});
+ const oneGood=compareMotionGroup([left,right],[oldLeft,differentRight]);
+ assert.equal(oneGood.pairs.length,2);assert.ok(oneGood.score<.5,'one matching arm cannot hide a different observed arm');
+ const flipped=compareMotionGroup([left,right],[window({part:'arm_r',mirror:true}),window({part:'arm_l',rotation:.35,mirror:true})]);
+ assert.ok(flipped.mirrored && flipped.score>.999,'both sides reflect together');
+ assert.equal(compareMotionGroup([left],[oldLeft]).pairs.length,1,'one-sided observation stays explicitly partial');
+ const mixed=compareRecordedWindows([left,right],[oldLeft,differentRight]);
+ assert.equal(mixed.length,2);assert.equal(new Set(mixed.map(m=>m.mirrored)).size,1);
+ const {summarizeRepetition}=require('./load-ts.cjs')('src/tracking/repetition.ts');
+ assert.equal(summarizeRepetition(mixed).arms.similar,false);
+}
+// Controlled perturbations test invariances; this is NOT accuracy on real dancers.
+let positiveMin=1, negativeMax=0;
+for(let i=0;i<40;i++) {
+ const positive=window({scale:.7+i*.03,phase:.003*Math.sin(i)});
+ positive.points=positive.points.map((p,j)=>p.map((x,k)=>x+.004*Math.sin(i*13+j*7+k)));
+ positiveMin=Math.min(positiveMin,score(positive));
+ negativeMax=Math.max(negativeMax,score(window({rotation:Math.PI/2+i*.01})),score(window({changeCount:true,scale:.8+i*.01})));
+}
+assert.ok(positiveMin>.5);assert.ok(negativeMax<.5);
+console.log(`PASS controlled perturbations: minimum positive ${positiveMin.toFixed(3)}, maximum negative ${negativeMax.toFixed(3)}; not a real-video accuracy estimate`);

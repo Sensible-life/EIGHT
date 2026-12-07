@@ -15,6 +15,7 @@ class AudioTrackPlayerTest {
     var flushes = 0
     var failed = false
     var speed = 1f
+    var rejectRate = false
     val queued = ArrayDeque<Int>()
     val heard = mutableListOf<Int>()
     override fun write(buffer: ByteBuffer): Int {
@@ -30,7 +31,11 @@ class AudioTrackPlayerTest {
     override fun play() { playing = true }
     override fun pause() { playing = false }
     override fun flush() { queued.clear(); playbackHeadPosition = 0; flushes++ }
-    override fun rate(speed: Float) { this.speed = speed; playing = true } // Android's implicit resume.
+    override fun rate(speed: Float) {
+      playing = true // Model a platform that changes state before rejecting parameters.
+      if (rejectRate) throw IllegalArgumentException("arguments out of range")
+      this.speed = speed
+    }
     override fun volume(gain: Float) {}
     override fun close() {}
   }
@@ -103,6 +108,21 @@ class AudioTrackPlayerTest {
       output.failed = true; output.consume(777); player.tick()
       assertEquals(false, player.snapshot()["playing"])
       assertNotNull(player.snapshot()["error"])
+    }
+  }
+  @Test fun rejectedRateKeepsPausedAudioPausedAndRemainsRecoverable() {
+    val output = Output()
+    AudioTrackPlayer(mixer(), output, startWorker = false).use { player ->
+      player.play(null); output.consume(100); player.pause()
+      output.rejectRate = true
+      assertThrows(IllegalArgumentException::class.java) { player.rate(1.25) }
+      assertFalse(output.playing)
+      assertEquals(false, player.snapshot()["playing"])
+      assertEquals(100 / 48000.0, player.snapshot()["position"] as Double, 1e-9)
+      output.rejectRate = false
+      player.rate(1.25); player.play(null); output.consume(20)
+      assertEquals(1.25f, output.speed)
+      assertEquals(120 / 48000.0, player.snapshot()["position"] as Double, 1e-9)
     }
   }
 }

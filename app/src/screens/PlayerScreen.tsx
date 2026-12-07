@@ -1,3 +1,9 @@
+import { ScreenState } from '../components/shared/ScreenState';
+import { prepareLayerRhythm } from '../analysis/layerAlignment';
+import { decisionMusic } from '../analysis/decisionContext';
+import type { PracticeRestore } from '../features/session/takeReview';
+import { useLibrary } from '../state/LibraryProvider';
+import { WatchTakePreview, type TakePreviewHandle } from '../features/watch/WatchTakePreview';
 import { CompactLayerMixer } from '../features/session/CompactLayerMixer';
 import { useWorkspaceScale } from '../features/workspace/design';
 import { fourCountWindows } from '../tracking/fourCount';
@@ -14,7 +20,7 @@ import { Icon } from '../components/ui/icon';
 import { displayMessage } from '../ui/displayMessage';
 import { useKeepAwake } from 'expo-keep-awake';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Pressable, ScrollView, View } from 'react-native';
+import { AppState, Pressable, ScrollView, View } from 'react-native';
 import { Analysis, api, Job, lastIndexAtOrBefore } from '../api';
 import { crossedLoop } from '../audio/composition';
 import { initialMix, layerGain, Mix } from '../audio/mix';
@@ -72,6 +78,12 @@ export default function PlayerScreen({
   onSaveVideo,
   onRemoveVideo,
 }: Props) {
+  const { data: library, updateExtras } = useLibrary();
+  const [dismissedReview, setDismissedReview] = useState('');
+  const [watchPreview, setWatchPreview] = useState<{ id: string; playing: boolean; position: number; restore: PracticeRestore } | null>(null);
+  const previewHandle = useRef<TakePreviewHandle>(null);
+  const reviewActive = useRef(false);
+  const updateWatchPreview = useCallback((position: number, playing: boolean) => setWatchPreview(previous => previous && (previous.position !== position || previous.playing !== playing) ? { ...previous, position, playing } : previous), []);
   const { ensureWatch } = useDevice();
   useEffect(() => {
     void ensureWatch();
@@ -121,6 +133,20 @@ export default function PlayerScreen({
   }, []);
   const [loadedPlayer, setLoadedPlayer] = useState<StemPlayer | null>(null);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
+  useEffect(() => {
+    if (!analysis) return;
+    const music = decisionMusic(projectId, analysis);
+    if (music) updateExtras(e => JSON.stringify(e.decisionMusic?.find(m=>m.projectId===projectId))===JSON.stringify(music) ? e :
+      {...e, decisionMusic:[...(e.decisionMusic??[]).filter(m=>m.projectId!==projectId), music]});
+  }, [analysis, projectId, updateExtras]);
+  useEffect(() => {
+    if (!analysis?.layerRhythm) return;
+    const sourceKey = prepareLayerRhythm(analysis).key;
+    updateExtras(e => e.layerRhythms?.some(r => r.projectId === projectId && r.sourceKey === sourceKey) ? e : {
+      ...e, layerRhythms:[...(e.layerRhythms ?? []).filter(r => r.projectId !== projectId),
+        {projectId, sourceKey, features:analysis.layerRhythm!, beats:analysis.beats, envelope:analysis.envelope ? {rate:analysis.envelope.rate, stems:analysis.envelope.stems} : undefined}],
+    });
+  }, [analysis, projectId, updateExtras]);
   const fourCounts = useMemo(() => fourCountWindows(analysis?.beats ?? []), [analysis]);
   const [loading, setLoading] = useState('Loading layers');
   const [error, setError] = useState<string | null>(null);
@@ -196,6 +222,9 @@ export default function PlayerScreen({
       if (latest.current.duration > 0) onSnapshot?.(withTracking(tracking, { ...latest.current, ...(analysis && movementSamples.current.length ? { musicMovement: musicMovement(movementSamples.current, mixHistory.current, analysis) } : {}) }));
     },
   });
+  const selectedReviewTake = takes.find(take => take.id === watchPreview?.id) ?? takes[0];
+  const reviewTake = capturePhase === 'idle' && (watchPreview || selectedReviewTake?.id !== dismissedReview) && selectedReviewTake?.status !== 'recording' ? selectedReviewTake : null;
+  const reviewMotif = library.extras?.motifs.find(m => m.id === reviewTake?.motifId);
   const [composition, setComposition] = useState(initial?.composition);
   const lastPosition = useRef<number | null>(null),
     switchingRange = useRef(false);
@@ -211,6 +240,7 @@ export default function PlayerScreen({
         p.onError = (error) => { if (alive) { setError(displayMessage(error)); setPlaying(false); } };
         p.onEnded = () => {
           if (alive) {
+            if (reviewActive.current) return;
             setPlaying(false);
             setPos(0);
           }
@@ -250,9 +280,15 @@ export default function PlayerScreen({
               Array.isArray(result.beats) &&
               Array.isArray(result.eights) &&
               Array.isArray(result.sections)
-            )
+            ) {
               setAnalysis(result);
-            else if (alive) setAnalysisNotice('The layer mixer works without beat data.');
+              if (!result.layerRhythm) {
+                setAnalysisNotice('Analyzing instrument rhythms in the background…');
+                void api.layerRhythm(server, job.id).then(layerRhythm => {
+                  if (alive) { setAnalysis({...result, layerRhythm}); setAnalysisNotice(''); }
+                }).catch(() => { if (alive) setAnalysisNotice('Instrument rhythm analysis is unavailable. Saved movement data is kept for a later retry.'); });
+              }
+            } else if (alive) setAnalysisNotice('The layer mixer works without beat data.');
           } catch {
             if (alive) setAnalysisNotice('Could not load beat data. The mixer is still available.');
           }
@@ -409,7 +445,7 @@ export default function PlayerScreen({
       if (state !== 'active') {
         player.current?.pause();
         setPlaying(false);
-        if (player.current) setPos(player.current.position);
+        if (player.current && !reviewActive.current) setPos(player.current.position);
         if (latest.current.duration > 0) onSnapshot?.(withTracking(tracking, { ...latest.current, ...(analysis && movementSamples.current.length ? { musicMovement: musicMovement(movementSamples.current, mixHistory.current, analysis) } : {}) }));
       }
     });
@@ -419,7 +455,7 @@ export default function PlayerScreen({
     setMix((value) => ({ ...value, [stem]: { ...value[stem], ...changes } }));
   const perform = async (action: (p: StemPlayer) => Promise<void> | void) => {
     const p = player.current;
-    if (!p || transportLock.current) return;
+    if (!p || transportLock.current || reviewActive.current) return;
     transportLock.current = true;
     setTransportBusy(true);
     try {
@@ -432,6 +468,26 @@ export default function PlayerScreen({
       transportLock.current = false;
       setTransportBusy(false);
     }
+  };
+  const closeReview = async () => {
+    if (!reviewActive.current && !watchPreview) return;
+    try {
+      await previewHandle.current?.close();
+      if (watchPreview) setPos(watchPreview.restore.position);
+    } catch (e) { setError(displayMessage(e)); }
+    finally { reviewActive.current = false; setWatchPreview(null); setPlaying(false); }
+  };
+  const openReview = async (id: string) => {
+    const take = takes.find(item => item.id === id);
+    const motif = library.extras?.motifs.find(item => item.id === take?.motifId);
+    if (!motif?.video || transportLock.current || capturePhase !== 'idle') return;
+    if (watchPreview?.id === id) { setWatchPreview(previous => previous ? {...previous,playing:true} : null); return; }
+    await perform(async p => {
+      const restore: PracticeRestore = {position:p.position,rate:p.playbackRate,loop:loopRange,mix,master};
+      await p.pause();
+      reviewActive.current = true;
+      setWatchPreview({id,playing:true,position:0,restore});
+    });
   };
   const [watchLoopA, setWatchLoopA] = useState<number | null>(null);
   const seek = (time: number) => {
@@ -523,30 +579,14 @@ export default function PlayerScreen({
     setSuggestion(null);
   };
   const name = job.name.replace(/\.[^.]+$/, '');
-  if (error || loading)
-    return (
-      <View style={s.center}>
-        <Text style={s.eyebrow}>CHOREOLAYER / SESSION</Text>
-        {error ? (
-          <>
-            <Text style={s.errorTitle}>Could not open layers</Text>
-            <Text style={s.error}>{error}</Text>
-            <Pressable accessibilityRole="button" onPress={retry} style={s.primary}>
-              <Text style={s.primaryText}>Try again</Text>
-            </Pressable>
-          </>
-        ) : (
-          <>
-            <ActivityIndicator color={C.accent} size="large" />
-            <Text style={s.loadText}>{loading}</Text>
-            <Text style={s.small}>Layers play together once loaded.</Text>
-          </>
-        )}
-        <Pressable accessibilityRole="button" onPress={onBack} style={s.backButton}>
-          <Text style={s.sub}>‹ Back to home</Text>
-        </Pressable>
-      </View>
-    );
+  if (error || loading) return <ScreenState
+    loading={!error}
+    icon="alert-circle-outline"
+    title={error ? 'Could not open layers' : 'Preparing your music'}
+    detail={error || loading}
+    action={error ? {title:'Try again', onPress:retry} : undefined}
+    back={{title:'Back', onPress:onBack}}
+  />;
   return (
     <View style={[s.root,{backgroundColor:'#FFF'}]}>
       <ScrollView style={{flex:1,flexBasis:0,minHeight:0}} contentContainerStyle={[s.content,{paddingHorizontal:32*scale}]} showsVerticalScrollIndicator={false}>
@@ -610,9 +650,11 @@ export default function PlayerScreen({
           </View>
         }
         <DisplaySuggestion proposal={displayProposal} onResolve={resolveSuggestion} />
+        {reviewMotif && loadedPlayer && watchPreview && watchPreview.id === reviewTake?.id && <WatchTakePreview ref={previewHandle} key={reviewMotif.id} motif={reviewMotif} audio={loadedPlayer} restore={watchPreview.restore} playing={watchPreview.playing} onProgress={updateWatchPreview} onClose={()=>void closeReview()} onToggle={()=>setWatchPreview(previous=>previous ? {...previous,playing:!previous.playing} : null)} />}
         <TakeList
           takes={takes}
           onRetry={retryTake}
+          onReview={capturePhase === 'idle' ? (id) => { void openReview(id); } : undefined}
           onRemove={(id) => {
             const item = takes.find((t) => t.id === id);
             logPractice('discard', { take: id, ...(item?.start != null && item.end != null ? { start: item.start, end: item.end } : {}) });
@@ -682,15 +724,45 @@ export default function PlayerScreen({
           <View style={showWatch ? undefined : s.hidden}>
             {loadedPlayer && (
               <WatchMixerCard
-                transport={{playing,position:pos,duration,busy:transportBusy || capturePhase === 'starting' || capturePhase === 'stopping',loop:loopRange,loopA:watchLoopA}}
-                onTransport={(action) => {
-                  if (transportLock.current || capturePhase === 'starting' || capturePhase === 'stopping') return;
-                  if (action === 'loopA' && !recordingVideo) { setWatchLoopA(player.current?.position ?? pos); return; }
-                  if (action === 'back' || action === 'forward') {
-                    if (recordingVideo) return;
-                    void seek(Math.max(0,Math.min(duration,(player.current?.position ?? pos)+(action === 'back' ? -5 : 5)))); return;
+                transport={{title:name,rate:playbackRate,playing,position:pos,duration,busy:!!watchPreview || transportBusy || capturePhase === 'starting' || capturePhase === 'stopping',loop:loopRange,loopA:watchLoopA}}
+                capture={{phase:capturePhase,elapsed:recordElapsed,review:reviewTake ? {id:reviewTake.id,status:reviewTake.status,duration:reviewTake.duration ?? Math.max(0,(reviewTake.end ?? 0)-(reviewTake.start ?? 0)),position:watchPreview?.id === reviewTake.id ? watchPreview.position : 0,playing:watchPreview?.id === reviewTake.id && watchPreview.playing} : null}}
+                onReview={(id, action) => {
+                  if (id !== reviewTake?.id || capturePhase !== 'idle') return;
+                  if (action === 'save') {
+                    if (reviewTake.status === 'failed' && reviewTake.canRetry) retryTake(id);
+                    else if (reviewTake.status === 'saved') { void closeReview().then(()=>setDismissedReview(id)); }
                   }
-                  void perform(async p => {
+                  if (action === 'retake' && !transportLock.current) {
+                    const start = reviewTake.start ?? pos;
+                    void closeReview().then(() => {
+                      setDismissedReview(id); logPractice('discard', {take:id}); removeTake(id);
+                      setTab('camera');
+                      return perform(async p => { await p.seek(start); await playMusic(p); requestRecord(); });
+                    });
+                  }
+                  if ((action === 'play' || action === 'pause') && reviewTake.status === 'saved' && reviewMotif?.video) {
+                    setTab('camera');
+                    if (action === 'pause') setWatchPreview(previous => previous ? {...previous,playing:false} : null);
+                    else void openReview(id);
+                  }
+                }}
+                onTransport={async (action, value) => {
+                  if (reviewActive.current || transportLock.current || capturePhase === 'starting' || capturePhase === 'stopping') return;
+                  if (action === 'loopA' && !recordingVideo) { setWatchLoopA(player.current?.position ?? pos); return; }
+                  if (action === 'seek' || action === 'back' || action === 'forward') {
+                    if (recordingVideo) return;
+                    const target = action === 'seek' ? value : (player.current?.position ?? pos)+(action === 'back' ? -5 : 5);
+                    if (target !== undefined && Number.isFinite(target)) await seek(Math.max(0, Math.min(duration, target)));
+                    return;
+                  }
+                  await perform(async p => {
+                    if ((action === 'rate' || action === 'setRate') && !recordingVideo) {
+                      const rates = [.5,.75,1,1.25,1.5];
+                      const next = action === 'setRate' ? value : rates[(rates.indexOf(p.playbackRate)+1)%rates.length];
+                      if (next !== undefined && Number.isFinite(next) && next >= .5 && next <= 1.5) {
+                        await p.setPlaybackRate(next); setPlaybackRate(p.playbackRate);
+                      }
+                    }
                     if (action === 'play' && !p.playing) await playMusic(p);
                     if (action === 'pause' && p.playing) { if (capturePhase === 'recording') requestRecord(); await p.pause(); }
                     if (action === 'clearLoop' && !recordingVideo) { await p.setLoop(null); setLoopRange(null); setWatchLoopA(null); logPractice('loop',{value:'clear'}); }
@@ -704,13 +776,14 @@ export default function PlayerScreen({
                 suggestion={displayProposal ?? suggestion}
                 notifySuggestion={displayProposal?.kind === 'help'}
                 recordAvailable={
-                  !!onSaveVideo &&
+                  !!onSaveVideo && !watchPreview &&
                   (capturePhase === 'idle' || capturePhase === 'recording')
                 }
                 recording={capturePhase === 'recording'}
-                onRecord={()=>{setTab('camera');requestRecord();}}
+                onRecord={()=>{setWatchPreview(null);setTab('camera');if(capturePhase === 'recording') requestRecord(); else if(!transportLock.current) void perform(async p => { await playMusic(p); requestRecord(); });}}
                 onSuggestion={resolveSuggestion}
                 onCommands={(commands) => {
+                  if (reviewActive.current) return;
                   setMix((previous) => applyWatchMixerCommands(previous, commands));
                   setMaster((previous) => applyWatchMasterCommands(previous, commands));
                 }}

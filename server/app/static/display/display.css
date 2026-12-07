@@ -132,6 +132,7 @@
   --panel-silent-opacity: 0.4; /* a layer you cannot hear now */
   --panel-camera-height: 184;
   --panel-camera-bg: #120f22;
+  --analysis-max-height: 120; /* the Project analysis section in the panel: its list scrolls past this */
   --px: calc(100cqw / 1280); /* one px of the design frame, on screen */
 }
 /* ========================================================================================================= */
@@ -333,6 +334,10 @@ body.idle {
 .notice {
   z-index: 6;
 }
+.study-panel { padding: 1rem; border: 1px solid #bcb0df44; border-radius: .8rem; margin-bottom: 1rem; }
+.study-panel .inspect-actions { flex-wrap: wrap; margin-top: .75rem; }
+.study-active { position: fixed; top: 1rem; right: 1rem; z-index: 20; padding: .4rem .8rem; background: #302646; color: #ede6ff; border-radius: .7rem; pointer-events: none; font-size: .85rem; }
+.guide-detail { max-width: min(65vw, 38rem); margin: .8rem auto 0; padding: .6rem 1rem; background: #221b38dd; color: #eee8ff; border-radius: .6rem; font-size: clamp(14px, 1.3vw, 22px); text-align: center; }
 .bubble {
   position: relative;
   display: grid;
@@ -577,6 +582,7 @@ body.idle .bar {
 .inspect-score { display: grid; grid-template-columns: 110px 1fr 60px; gap: 12px; align-items: center; margin: 6px 0; font-variant-numeric: tabular-nums; }
 .inspect-score meter { width: 100%; accent-color: #c992f5; }
 #inspect-json { background: #110e20; padding: 16px; overflow: auto; max-height: 55vh; font-size: 12px; border-radius: 10px; white-space: pre; }
+#inspect-eligibility-data { max-height: 35vh; overflow: auto; font-size: 12px; }
 @media (max-width: 700px) { .inspect-live-grid, .inspect-repeat { grid-template-columns: 1fr; } .inspect-camera { max-height: 200px; } .analysis-inspector { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); } }
 /* debug view */
 .debug {
@@ -881,7 +887,6 @@ body.idle .bar {
   border-right: 0;
   border-radius: calc(12 * var(--px)) 0 0 calc(12 * var(--px));
 }
-/* the camera box under the layers (webcam or demo only): the picture with the skeleton, and whether the whole body is seen */
 /* the camera box: wide as in the design; the 4:3 picture fits inside whole (the box is there to show whether the
    whole body is seen, so nothing is cut off), with the line saying so over its bottom left */
 .panel-camera {
@@ -916,4 +921,25 @@ body.idle .bar {
   width: calc(8 * var(--px));
   height: calc(8 * var(--px));
   border-radius: 50%;
+}
+
+/* Saved timeline results remain visible independently of the auto-hiding toolbar: a section of the right panel card,
+   closed at first (open, it leaves the layer list little room beside the camera box),
+   between the layers and the camera box (it folds with the panel) */
+.timeline-analysis {
+  flex: none;
+  box-sizing: border-box;
+  border: 1px solid var(--panel-row-border); border-radius: calc(16 * var(--px));
+  padding: calc(10 * var(--px)) calc(16 * var(--px)); color: var(--panel-text);
+  font: calc(12 * var(--px))/1.5 var(--font);
+}
+.timeline-analysis summary { cursor: pointer; font-weight: 600; }
+.timeline-analysis summary span { display: block; font-weight: 400; font-size: calc(11 * var(--px)); color: var(--panel-sub); }
+#timeline-analysis-content { max-height: calc(var(--analysis-max-height) * var(--px)); overflow: auto; scrollbar-width: thin; }
+.timeline-analysis p { margin: 10px 0; }
+.timeline-analysis .analysis-row { display: flex; justify-content: space-between; gap: 12px; margin: 5px 0; }
+.timeline-analysis .analysis-note { color: var(--panel-sub); font-size: calc(11 * var(--px)); }
+.timeline-analysis .chip { margin-top: 8px; }
+@media (max-width: 600px) {
+  #timeline-analysis-content { max-height: 22vh; }
 }

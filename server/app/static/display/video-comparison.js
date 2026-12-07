@@ -1,6 +1,8 @@
+import { evidenceSeconds } from './evidence-time.js';
 import { $ } from './dom.js';
 import { acquireCapture, releaseCapture } from './capture-lock.js';
 import { explainMatch, explainUnavailable } from './comparison-explanation.js';
+import { createPairedVideo } from './paired-video.js';
 const VISION = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const MODEL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task';
 const parts = ['arm_l', 'arm_r', 'leg_l', 'leg_r'];
@@ -41,9 +43,10 @@ function seek(video, time) {
 export function setupVideoComparison() {
   let latest = null, busy = false, version = 0, recorder = null, activeSide = null, timer = null, diagnosticReport = null;
   const urls = {}, durations = {};
+  let pairedPlayer = null;
   const status = $('compare-status'), output = $('compare-results'), run = $('compare-run');
   const debug = $('compare-debug'), copyDebug = $('compare-copy-debug');
-  const clearResults = () => { latest = null; diagnosticReport = null; output.replaceChildren(); debug.textContent = 'Run a comparison to see the analysis pipeline.'; copyDebug.disabled = true; };
+  const clearResults = () => { pairedPlayer?.dispose(); pairedPlayer=null; latest = null; diagnosticReport = null; output.replaceChildren(); debug.textContent = 'Run a comparison to see the analysis pipeline.'; copyDebug.disabled = true; };
   copyDebug.onclick = async () => {
     try { await navigator.clipboard.writeText(JSON.stringify(diagnosticReport, null, 2)); status.textContent = 'Diagnostics copied.'; }
     catch { status.textContent = 'Copy unavailable. Select and copy the diagnostics below.'; }
@@ -170,7 +173,7 @@ export function setupVideoComparison() {
       const note = document.createElement('p'); note.textContent = 'Scores are heuristic similarity measures, not probabilities. Each selected range is treated as four equal counts; no music beat is detected. Only the named limb is compared. Similarity and difference levels are diagnostic descriptions.'; output.append(note);
       for (const [label, result] of [['Arms', summary?.arms], ['Legs', summary?.legs]]) {
         const overview = document.createElement('p');
-        overview.textContent = result ? `${label}: ${(result.meanSimilarity * 100).toFixed(1)}% · ${result.similar ? 'Similar movement candidate' : 'Below similarity threshold'} · ${result.parts.length} comparable side(s)${result.mirroredParts.length ? ' · includes mirrored comparison' : ''}` : `${label}: no reliable comparison`;
+        overview.textContent = result ? `${label}: mean ${(result.meanSimilarity * 100).toFixed(1)}% · ${result.similar ? 'Similar movement candidate' : 'At least one compared side is below threshold'} · ${result.parts.length} comparable side(s); every compared side must pass${result.parts.length===1?' (single-limb evidence only)':''}${result.mirroredParts.length ? ' · reflected reference' : ''}` : `${label}: no reliable comparison`;
         output.append(overview);
       }
       for (const part of parts) {
@@ -183,7 +186,7 @@ export function setupVideoComparison() {
             const detail = document.createElement('p');
             const aTime = input[0].start + (input[0].end - input[0].start) * c.previousMusic / 4;
             const bTime = input[1].start + (input[1].end - input[1].start) * (c.currentMusic - 4) / 4;
-            detail.textContent = `Count ${c.count} · ${c.explanation} Evidence sample: A ${aTime.toFixed(2)}s / B ${bTime.toFixed(2)}s.`;
+            detail.textContent = `Count ${c.count} · ${c.explanation} Evidence sample: A ${evidenceSeconds(aTime)} / B ${evidenceSeconds(bTime)}.`;
             const button = document.createElement('button'); button.textContent = `Show count ${c.count} in both videos`;
             button.onclick = () => { input[0].video.pause(); input[1].video.pause(); input[0].video.currentTime = Math.min(input[0].end - .001, aTime); input[1].video.currentTime = Math.min(input[1].end - .001, bTime); };
             card.append(detail, button);
@@ -205,7 +208,7 @@ export function setupVideoComparison() {
                 chain.forEach((j,k)=>{const p=evidencePose[j]; k?ctx.lineTo(p.x*canvas.width,p.y*canvas.height):ctx.moveTo(p.x*canvas.width,p.y*canvas.height);});ctx.stroke();
               }
               const figure=document.createElement('figure'); figure.style.margin='0'; figure.style.width='48%';
-              const caption=document.createElement('figcaption');caption.textContent=`${index===0?'A reference':'B current'} · ${names[evidencePart]} · ${t.toFixed(2)}s${index===0 && match.mirrored?' · reflected':''}`;
+              const caption=document.createElement('figcaption');caption.textContent=`${index===0?'A reference':'B current'} · ${names[evidencePart]} · ${evidenceSeconds(t)}${index===0 && match.mirrored?' · reflected':''}`;
               canvas.style.width='100%'; canvas.style.height='auto'; canvas.setAttribute('aria-label',caption.textContent); figure.append(canvas,caption); frames.append(figure);
             }
             card.append(frames);
@@ -217,6 +220,11 @@ export function setupVideoComparison() {
         }
         output.append(card);
       }
+      const playbackBox=document.createElement('section');playbackBox.className='inspect-card';
+      const title=document.createElement('h3');title.textContent='Replay the selected four-count ranges together';playbackBox.append(title);
+      output.prepend(playbackBox);
+      pairedPlayer=createPairedVideo(playbackBox,input.map((item,index)=>({url:urls[item.side],title:index?'B · current':'A · reference',sourceStart:0,
+        sampleTimes:Array.from({length:24},(_,i)=>item.start+(item.end-item.start)*i/23),mirrored:false})));
       status.textContent = `${result.matches.length ? 'Comparison complete' : 'No reliable comparison'} · pose detected A ${input[0].detected}/${diagnostics.A.sampled}, B ${input[1].detected}/${diagnostics.B.sampled}. See diagnostics below. Scores ≥${Math.round(result.threshold * 100)}% are heuristic candidates.`;
     } catch (e) { status.textContent = `Comparison unavailable: ${e.message}`; }
     finally { model?.close(); busy = false; buttons(); }

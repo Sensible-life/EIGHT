@@ -1,520 +1,390 @@
+import { useState, useCallback } from 'react';
+import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
+import {
+  ActivityIndicator,
+  Modal,
+  Pressable,
+  ScrollView,
+  View,
+} from 'react-native';
+import { GradientSurface } from '../components/ui/gradient-surface';
+import { useVideoPlayer, VideoView } from 'expo-video';
 import { Text } from '../components/ui/text';
-import { router, useLocalSearchParams } from 'expo-router';
-import { useRef, useState } from 'react';
-import { Pressable, View, useWindowDimensions } from 'react-native';
-import ServiceMission from '../features/missions/ServiceMission';
-import { useLibrary } from '../state/LibraryProvider';
-import { missionProgress, weekKey } from '../state/model';
-import { trackingInsights } from '../tracking/insights';
-import { C } from '../theme';
-import { ActionButton } from '../components/shared/ActionButton';
-import { Card } from '../components/ui/card';
-import { Disclosure } from '../components/shared/Disclosure';
 import { Icon } from '../components/ui/icon';
-import { Page } from '../components/layout/Page';
-import { ui } from '../ui/styles';
-import { type IconName } from '../components/ui/icon';
+import { useLibrary } from '../state/LibraryProvider';
+import {
+  useWorkspaceScale,
+  workspaceColors as c,
+  ws,
+} from '../features/workspace/design';
+import {
+  monthlyMission,
+  weeklyMissions,
+  missionStatus,
+} from '../features/missions/missionCatalog';
+import { useExploreVideos } from '../features/missions/useExploreVideos';
 import MockExplore from '../features/missions/MockExplore';
-import MissionTopTabs from '../features/missions/MissionTopTabs';
 
-type Tile = {
-  id: string;
-  title: string;
-  detail: string;
-  icon: IconName;
-  status: string;
-  action?: 'practice' | 'explore';
-};
-const dim = '#BBAFC0';
-function MissionGrid({
-  title,
-  caption,
-  items,
-  onExplore,
-}: {
-  title: string;
-  caption?: string;
-  items: Tile[];
-  onExplore: () => void;
-}) {
-  const { width, fontScale } = useWindowDimensions();
-  const { data, joinMission } = useLibrary();
-  const [selected, setSelected] = useState<string | null>(null);
-  const selectedItem = items.find((item) => item.id === selected);
-  const columns = width >= 340 && fontScale <= 1.25;
+function ReferencePreview({ uri }: { uri: string }) {
+  const player = useVideoPlayer(uri, (p) => {
+    p.muted = true;
+  });
   return (
-    <View style={{ gap: 9 }}>
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'baseline',
-          justifyContent: 'space-between',
-          gap: 10,
-        }}
-      >
-        <Text style={{ color: '#FFF', fontSize: 19, fontFamily: 'SpaceGrotesk_500Medium' }}>
-          {title}
-        </Text>
-        {!!caption && (
-          <Text style={{ color: dim, fontSize: 10, flexShrink: 1, textAlign: 'right' }}>
-            {caption}
-          </Text>
-        )}
-      </View>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        {items.map((item) => (
-          <Pressable
-            key={item.id}
-            accessibilityRole="button"
-            accessibilityState={{ expanded: selected === item.id }}
-            onPress={() => setSelected(selected === item.id ? null : item.id)}
-            style={{
-              width: columns ? '48.7%' : '100%',
-              minHeight: 100,
-              padding: 13,
-              borderRadius: 14,
-              backgroundColor: selected === item.id ? '#493351' : C.missionSurface,
-              gap: 9,
-              justifyContent: 'space-between',
-            }}
-          >
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-              }}
-            >
-              <Icon name={item.icon} size={19} color="#E195E4" />
-              <Text style={{ color: '#C6B8CB', fontSize: 10 }}>{item.status}</Text>
-            </View>
-            <Text
-              numberOfLines={2}
-              style={{
-                color: '#FFF',
-                fontSize: 14,
-                lineHeight: 18,
-                fontFamily: 'SpaceGrotesk_500Medium',
-              }}
-            >
-              {item.title}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
-      {!!selectedItem && (
-        <View style={{ backgroundColor: '#392B40', borderRadius: 14, padding: 14, gap: 8 }}>
-          <Text style={{ color: '#FFF', fontSize: 14, fontFamily: 'SpaceGrotesk_600SemiBold' }}>
-            {selectedItem.title}
-          </Text>
-          <Text style={{ color: '#D3C9D5', fontSize: 12, lineHeight: 18 }}>
-            {selectedItem.detail}
-          </Text>
-          {!!selectedItem.action && (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                if (selectedItem.action === 'explore') {
-                  onExplore();
-                  return;
-                }
-                joinMission();
-                const previous = data.sessions.find(
-                  (s) =>
-                    s.missionId === selectedItem.id && s.missionWeek === weekKey() && !s.endedAt,
-                );
-                if (previous) router.push({ pathname: '/session', params: { id: previous.id } });
-                else
-                  router.push({
-                    pathname: '/new-session',
-                    params: { missionId: selectedItem.id, missionTitle: selectedItem.title },
-                  });
-              }}
-              style={{ alignSelf: 'flex-start', minHeight: 40, justifyContent: 'center' }}
-            >
-              <Text
-                style={{ color: '#F1A5EE', fontSize: 12, fontFamily: 'SpaceGrotesk_600SemiBold' }}
-              >
-                {selectedItem.action === 'explore'
-                  ? 'Open Explore →'
-                  : data.sessions.some(
-                        (s) =>
-                          s.missionId === selectedItem.id &&
-                          s.missionWeek === weekKey() &&
-                          !s.endedAt,
-                      )
-                    ? 'Resume practice →'
-                    : 'Start practice →'}
-              </Text>
-            </Pressable>
-          )}
-        </View>
-      )}
-    </View>
+    <VideoView
+      player={player}
+      nativeControls={false}
+      contentFit="cover"
+      style={{ width: '100%', aspectRatio: 1.2 }}
+    />
   );
 }
 export default function MissionsScreen() {
-  const { data, joinMission, updateExtras } = useLibrary();
+  const { data, joinMission } = useLibrary();
   const { view } = useLocalSearchParams<{ view?: string }>();
-  const [missionTab, setTab] = useState<'week' | 'month' | 'explore'>('week');
-  const tab = view === 'explore' ? 'explore' : missionTab;
-  const previousMissionTab = useRef<'week' | 'month'>('week');
-  const changeTab = (next: 'week' | 'month' | 'explore') => {
-    if (next !== 'explore') previousMissionTab.current = next;
-    setTab(next);
-    router.setParams({ view: next === 'explore' ? 'explore' : 'missions' });
-  };
-  const goal = data.extras?.missionGoal ?? 3;
-  const joined = data.joinedWeeks.includes(weekKey()),
-    progress = missionProgress(data.sessions, weekKey(), goal);
-  const now = new Date(),
-    weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
-  const lastWeekStart = new Date(weekStart);
-  lastWeekStart.setDate(lastWeekStart.getDate() - 7);
-  const lastWeek = data.sessions.filter(
-    (s) => s.startedAt >= lastWeekStart.getTime() && s.startedAt < weekStart.getTime(),
+  const scale = useWorkspaceScale();
+  const [focused, setFocused] = useState(false);
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true);
+      return () => setFocused(false);
+    }, []),
   );
-  const insights = trackingInsights(lastWeek.map((s) => s.tracking));
-  const partNames = {
-    arm_l: 'left arm',
-    arm_r: 'right arm',
-    leg_l: 'left leg',
-    leg_r: 'right leg',
-  } as const;
-  const parts = Object.keys(partNames) as (keyof typeof partNames)[];
-  const observedParts = parts.filter((part) =>
-    lastWeek.some((s) => (s.tracking?.totals.observed[part] ?? 0) > 0),
+  const [selected, setSelected] = useState<
+    (typeof weeklyMissions)[number] | typeof monthlyMission | null
+  >(null);
+  const base = data.server.trim().replace(/\/$/, '');
+  const { items, loading, error, retry } = useExploreVideos(base);
+  const motifs = data.extras?.motifs ?? [];
+  const stats = weeklyMissions.map((m) =>
+    missionStatus([m.id, ...m.aliases], data.sessions, motifs, 'week'),
   );
-  const cold =
-    insights && observedParts.length
-      ? [...observedParts].sort((a, b) => insights.segments[a] - insights.segments[b])[0]
-      : null;
-  const left = insights ? insights.segments.arm_l + insights.segments.leg_l : 0,
-    right = insights ? insights.segments.arm_r + insights.segments.leg_r : 0;
-  const mirror =
-    !!insights && parts.every((part) => observedParts.includes(part)) && left !== right;
-  const weekly: Tile[] = [
-    {
-      id: 'cold',
-      title: 'Wake a cold zone',
-      detail: cold
-        ? `Create an 8-count led by your ${partNames[cold]}, based on last week's tracked movement.`
-        : 'Track a practice session this week to get a body-part suggestion next week.',
-      icon: 'body-outline',
-      status: cold ? 'Personalized' : 'Needs data',
-      action: 'practice',
-    },
-    {
-      id: 'space',
-      title: 'Explore space',
-      detail:
-        'Use at least three directions you did not use last week. Eight-direction tracking is not available yet.',
-      icon: 'compass-outline',
-      status: 'Coming soon',
-    },
-    {
-      id: 'mirror',
-      title: 'Mirror your movement',
-      detail: mirror
-        ? `Try a movement from your ${left > right ? 'left' : 'right'} side on your ${left > right ? 'right' : 'left'} side.`
-        : 'Track both sides in a session to get a personal mirroring prompt next week.',
-      icon: 'swap-horizontal-outline',
-      status: mirror ? 'Personalized' : 'Needs data',
-      action: 'practice',
-    },
-    {
-      id: 'level',
-      title: 'Change levels',
-      detail:
-        'Create a routine using high, middle and low levels. Completion tracking is not available yet.',
-      icon: 'resize-outline',
-      status: 'Practice idea',
-      action: 'practice',
-    },
-  ];
-  const music: Tile[] = [
-    {
-      id: 'solo',
-      title: 'Follow one layer',
-      detail:
-        'Choose a project and use the mixer or watch to solo the drums or bass. Dance to that layer.',
-      icon: 'musical-note-outline',
-      status: 'Practice idea',
-      action: 'practice',
-    },
-    {
-      id: 'hidden',
-      title: 'Find a hidden layer',
-      detail:
-        'Create an 8-count to an instrument you do not usually follow. Personalized layer recommendations are not available yet.',
-      icon: 'headset-outline',
-      status: 'Practice idea',
-      action: 'practice',
-    },
-    {
-      id: 'switch',
-      title: 'Switch layers',
-      detail: 'Change the instrument you follow between sections using the phone or watch mixer.',
-      icon: 'shuffle-outline',
-      status: 'Practice idea',
-      action: 'practice',
-    },
-  ];
-  const discover: Tile[] = [
-    {
-      id: 'opposite',
-      title: 'Find a new pattern',
-      detail:
-        'Find and save three reference videos with a different movement pattern. Automatic heatmap matching is not available yet.',
-      icon: 'search-outline',
-      status: 'Explore',
-      action: 'explore',
-    },
-    {
-      id: 'remix',
-      title: 'Make it your own',
-      detail: 'Save a reference in Explore and reinterpret one movement in your own style.',
-      icon: 'sparkles-outline',
-      status: 'Explore',
-      action: 'explore',
-    },
-    {
-      id: 'relay',
-      title: 'Relay choreography',
-      detail:
-        'Continue the second half of a mission video and compare results. Recording and heatmap comparison for relay missions are not available yet.',
-      icon: 'play-forward-outline',
-      status: 'Coming soon',
-    },
-  ];
-  if (tab === 'explore')
-    return <MockExplore onMyMissions={() => changeTab(previousMissionTab.current)} />;
-  return (
-    <View style={{ flex: 1, backgroundColor: C.missionBg }}>
-      <MissionTopTabs
-        selected="missions"
-        onChange={(value) => {
-          if (value === 'explore') changeTab('explore');
-        }}
+  const monthly = missionStatus(
+    [monthlyMission.id],
+    data.sessions,
+    motifs,
+    'month',
+  );
+  const openExplore = (id?: string) =>
+    router.push({ pathname: '/explore', params: id ? { video: id } : {} });
+  // Preserve existing home/deep links while the feed now also has its own detail route.
+  if (view === 'explore')
+    return (
+      <MockExplore
+        onMyMissions={() => router.setParams({ view: 'missions' })}
       />
-      <Page>
-        <View
-          accessibilityRole="tablist"
-          style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
+    );
+  const start = () => {
+    if (!selected) return;
+    joinMission();
+    const state = missionStatus(
+      [selected.id, ...('aliases' in selected ? selected.aliases : [])],
+      data.sessions,
+      motifs,
+      selected.id === 'level' ? 'month' : 'week',
+    );
+    setSelected(null);
+    if (state.active)
+      router.push({
+        pathname: '/session',
+        params: { id: state.active.id },
+      });
+    else
+      router.push({
+        pathname: '/new-session',
+        params: { missionId: selected.id, missionTitle: selected.title },
+      });
+  };
+  return (
+    <View style={{ flex: 1, backgroundColor: '#FFF' }}>
+      <View
+        style={{
+          minHeight: 60 * scale,
+          paddingHorizontal: 24 * scale,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+        }}
+      >
+        <Text
+          accessibilityRole="header"
+          style={[ws.heading, { fontSize: 20 * scale }]}
         >
-          {(
-            [
-              ['week', 'Weekly'],
-              ['month', 'Monthly'],
-            ] as const
-          ).map(([key, title]) => (
-            <Pressable
-              key={key}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: tab === key }}
-              onPress={() => changeTab(key)}
-              style={{
-                minHeight: 40,
-                paddingHorizontal: 18,
-                borderRadius: 20,
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: tab === key ? '#FFF' : '#3A3040',
-              }}
-            >
-              <Text
-                style={{
-                  color: tab === key ? '#17121C' : '#D2C8D6',
-                  fontSize: 12,
-                  fontFamily: 'SpaceGrotesk_500Medium',
-                }}
-              >
-                {title}
-              </Text>
-            </Pressable>
-          ))}
+          Mission
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() =>
+            router.push({
+              pathname: '/workspace-archive',
+              params: { tab: 'history' },
+            })
+          }
+          style={{
+            minHeight: 44,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8 * scale,
+          }}
+        >
+          <Icon name="time-outline" color={c.purple} size={20 * scale} />
+          <Text style={{ color: c.purple, fontSize: 12 * scale }}>History</Text>
+        </Pressable>
+      </View>
+      <ScrollView
+        contentContainerStyle={{
+          paddingHorizontal: 32 * scale,
+          paddingTop: 24 * scale,
+          paddingBottom: 40 * scale,
+          gap: 48 * scale,
+        }}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={{ gap: 20 * scale }}>
+          <Text style={[ws.heading, { fontSize: 20 * scale }]}>
+            Monthly Mission
+          </Text>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Mission history"
-            onPress={() => router.push({ pathname: '/workspace', params: { tab: 'history' } })}
-            style={{ marginLeft: 'auto', minHeight: 40, justifyContent: 'center' }}
+            onPress={() => setSelected(monthlyMission)}
           >
-            <Text style={{ color: '#D2C8D6', fontSize: 12 }}>History →</Text>
-          </Pressable>
-        </View>
-        {tab === 'week' ? (
-          <>
-            <View style={{ backgroundColor: '#493052', borderRadius: 16, padding: 16, gap: 10 }}>
-              <View style={ui.between}>
-                <View style={{ flex: 1 }}>
-                  <Text
-                    style={{
-                      color: '#E7C4EB',
-                      fontSize: 10,
-                      letterSpacing: 1,
-                      fontFamily: 'SpaceGrotesk_600SemiBold',
-                    }}
-                  >
-                    THIS WEEK · PRACTICE
-                  </Text>
-                  <Text
-                    style={{
-                      color: '#FFF',
-                      fontSize: 20,
-                      fontFamily: 'SpaceGrotesk_600SemiBold',
-                      marginTop: 4,
-                    }}
-                  >
-                    {progress} / {goal} sessions
-                  </Text>
-                </View>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => {
-                    if (!joined) joinMission();
-                    else
-                      router.push(
-                        progress >= goal
-                          ? { pathname: '/workspace', params: { tab: 'history' } }
-                          : {
-                              pathname: '/new-session',
-                              params: { missionId: 'weekly', missionTitle: 'Weekly practice' },
-                            },
-                      );
-                  }}
-                  style={{
-                    minHeight: 42,
-                    paddingHorizontal: 15,
-                    backgroundColor: '#FFF',
-                    borderRadius: 22,
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Text
-                    style={{
-                      color: '#241D2B',
-                      fontSize: 12,
-                      fontFamily: 'SpaceGrotesk_600SemiBold',
-                    }}
-                  >
-                    {!joined ? 'Join' : progress >= goal ? 'History' : 'Practice'}
-                  </Text>
-                </Pressable>
-              </View>
-              <View style={{ height: 4, backgroundColor: '#FFFFFF44', borderRadius: 4 }}>
-                <View
-                  style={{
-                    height: 4,
-                    width: `${goal ? (progress / goal) * 100 : 0}%`,
-                    backgroundColor: '#F2A0EE',
-                    borderRadius: 4,
-                  }}
-                />
-              </View>
-              <Text style={{ color: '#D8C9DC', fontSize: 10 }}>
-                Ended sessions played for at least 30 seconds count after joining.
+            <GradientSurface
+              colors={['#CEDCFF', '#DCD3FC', '#ECCDF5']}
+              style={{
+                borderRadius: 16 * scale,
+                padding: 20 * scale,
+                gap: 8 * scale,
+              }}
+            >
+              <Text style={[ws.title, { fontSize: 18 * scale }]}>
+                {monthlyMission.title}
               </Text>
-            </View>
-            {!joined && (
-              <Disclosure
-                dark
-                title="Weekly goal"
-                detail={`${goal} sessions`}
-                icon="options-outline"
+              <Text
+                style={[ws.detail, { color: '#111', fontSize: 12 * scale }]}
               >
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                  {[1, 3, 5].map((n) => (
-                    <View key={n} style={{ flexGrow: 1 }}>
-                      <ActionButton
-                        title={`${n} sessions${goal === n ? ' ✓' : ''}`}
-                        secondary
-                        onPress={() => updateExtras((e) => ({ ...e, missionGoal: n }))}
-                      />
-                    </View>
-                  ))}
-                </View>
-              </Disclosure>
-            )}
-            {progress >= goal && (
-              <Card style={{ backgroundColor: C.missionSurface }}>
-                <Text style={[ui.h3, { color: '#FFF' }]}>Weekly badge</Text>
-                <ActionButton
-                  title={data.extras?.badges.includes(weekKey()) ? 'Badge earned ✓' : 'Claim badge'}
-                  disabled={data.extras?.badges.includes(weekKey())}
-                  onPress={() =>
-                    updateExtras((e) => ({ ...e, badges: [...new Set([...e.badges, weekKey()])] }))
-                  }
-                />
-              </Card>
-            )}
-            <MissionGrid
-              title="For your movement"
-              caption="Based on last week"
-              items={weekly}
-              onExplore={() => changeTab('explore')}
-            />
-            <MissionGrid
-              title="Music digging"
-              caption="Mixer · watch haptics"
-              items={music}
-              onExplore={() => changeTab('explore')}
-            />
-            <MissionGrid
-              title="Explore & relay"
-              items={discover}
-              onExplore={() => changeTab('explore')}
-            />
-            <ServiceMission dark />
-          </>
-        ) : (
-          <>
-            <View style={{ backgroundColor: '#493052', borderRadius: 16, padding: 18, gap: 8 }}>
+                Challenge yourself to move at different heights.
+              </Text>
               <Text
                 style={{
-                  color: '#E7C4EB',
-                  fontSize: 10,
-                  letterSpacing: 1,
-                  fontFamily: 'SpaceGrotesk_600SemiBold',
+                  fontSize: 10 * scale,
+                  color: '#111',
+                  marginTop: 16 * scale,
                 }}
               >
-                MONTHLY CHALLENGE
+                {Math.min(3, monthly.saved)} of 3 Completed
               </Text>
-              <Text style={{ color: '#FFF', fontSize: 21, fontFamily: 'SpaceGrotesk_600SemiBold' }}>
-                Move together
+              <View
+                style={{
+                  height: 10 * scale,
+                  width: '70%',
+                  borderRadius: 8,
+                  backgroundColor: '#FFFFFFAA',
+                  overflow: 'hidden',
+                }}
+              >
+                <View
+                  style={{
+                    height: '100%',
+                    width: `${Math.min(1, monthly.saved / 3) * 100}%`,
+                    backgroundColor: '#9177FF',
+                  }}
+                />
+              </View>
+            </GradientSurface>
+          </Pressable>
+        </View>
+        <View style={{ gap: 20 * scale }}>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            }}
+          >
+            <Text style={[ws.heading, { fontSize: 20 * scale }]}>
+              Weekly Missions
+            </Text>
+            <Text style={{ color: c.purple, fontSize: 12 * scale }}>
+              {stats.filter((s) => s.saved > 0).length}/3 completed
+            </Text>
+          </View>
+          {weeklyMissions.map((mission, i) => {
+            const status = stats[i];
+            return (
+              <Pressable
+                key={mission.id}
+                accessibilityRole="button"
+                onPress={() => setSelected(mission)}
+                style={{
+                  borderWidth: 1,
+                  borderColor: c.border,
+                  borderRadius: 16 * scale,
+                  paddingHorizontal: 20 * scale,
+                  paddingVertical: 10 * scale,
+                  gap: 8 * scale,
+                }}
+              >
+                <Text style={[ws.title, { fontSize: 18 * scale }]}>
+                  {mission.title}
+                </Text>
+                <View
+                  style={{
+                    alignSelf: 'flex-start',
+                    backgroundColor: status.saved
+                      ? c.purple
+                      : status.started
+                        ? c.pale
+                        : '#E8E8E8',
+                    borderRadius: 20,
+                    paddingHorizontal: 12 * scale,
+                    paddingVertical: 5 * scale,
+                    flexDirection: 'row',
+                    gap: 4,
+                  }}
+                >
+                  {status.saved > 0 && (
+                    <Icon
+                      name="checkmark-circle-outline"
+                      color="#FFF"
+                      size={12 * scale}
+                    />
+                  )}
+                  <Text
+                    style={{
+                      fontSize: 10 * scale,
+                      color: status.saved
+                        ? '#FFF'
+                        : status.started
+                          ? c.purple
+                          : '#949494',
+                    }}
+                  >
+                    {status.saved
+                      ? 'Completed'
+                      : status.started
+                        ? 'In progress'
+                        : 'Not started'}
+                  </Text>
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+        <View style={{ gap: 20 * scale }}>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            }}
+          >
+            <Text style={[ws.heading, { fontSize: 20 * scale }]}>Explore</Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => openExplore()}
+              style={{ minHeight: 44, justifyContent: 'center' }}
+            >
+              <Text style={{ color: c.purple, fontSize: 14 * scale }}>
+                View all ›
               </Text>
-              <Text style={{ color: '#E4D8E7', fontSize: 12, lineHeight: 19 }}>
-                One shared theme, different interpretations.
+            </Pressable>
+          </View>
+          {loading ? (
+            <ActivityIndicator color={c.purple} />
+          ) : error ? (
+            <Pressable onPress={retry} accessibilityRole="button">
+              <Text style={ws.detail}>{error} Tap to retry.</Text>
+            </Pressable>
+          ) : items.length === 0 ? (
+            <Text style={ws.detail}>No reference videos yet.</Text>
+          ) : (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 12 * scale }}
+            >
+              {items.slice(0, 2).map((item) => (
+                <Pressable
+                  key={item.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Watch ${item.title}`}
+                  onPress={() => openExplore(item.id)}
+                  style={{
+                    width: 338 * scale,
+                    borderRadius: 12 * scale,
+                    overflow: 'hidden',
+                    backgroundColor: c.wash,
+                  }}
+                >
+                  {focused && <ReferencePreview uri={`${base}/mock/explore/${item.id}`} />}
+                  <Text
+                    numberOfLines={2}
+                    style={{
+                      padding: 12 * scale,
+                      fontFamily: 'Manrope-SemiBold',
+                      color: c.text,
+                    }}
+                  >
+                    {item.title}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          )}
+        </View>
+      </ScrollView>
+      <Modal
+        transparent
+        visible={selected !== null}
+        animationType="fade"
+        onRequestClose={() => setSelected(null)}
+      >
+        <View
+          style={{
+            flex: 1,
+            justifyContent: 'flex-end',
+            backgroundColor: '#00000055',
+          }}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close mission"
+            onPress={() => setSelected(null)}
+            style={{ flex: 1 }}
+          />
+          <View
+            style={{
+              backgroundColor: '#FFF',
+              padding: 32 * scale,
+              paddingBottom: 40 * scale,
+              borderTopLeftRadius: 24 * scale,
+              borderTopRightRadius: 24 * scale,
+              gap: 20 * scale,
+            }}
+          >
+            <Text style={ws.heading}>{selected?.title}</Text>
+            <Text style={ws.body}>{selected?.detail}</Text>
+            <Text style={ws.detail}>
+              Progress counts saved takes from this mission. It does not grade
+              your movement.
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={start}
+              style={{
+                minHeight: 52,
+                borderRadius: 16 * scale,
+                backgroundColor: c.purple,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Text style={{ color: '#FFF', fontFamily: 'Manrope-SemiBold' }}>
+                Start practice
               </Text>
-              <Text style={{ color: '#E7C4EB', fontSize: 11 }}>
-                Community challenge · coming soon
-              </Text>
-            </View>
-            <MissionGrid
-              title="At the end of the month"
-              items={[
-                {
-                  id: 'compare',
-                  title: 'Compare heatmaps',
-                  detail:
-                    'Compare your monthly movement with the community average. Community heatmap aggregation is not available yet.',
-                  icon: 'grid-outline',
-                  status: 'Coming soon',
-                },
-                {
-                  id: 'relay',
-                  title: 'Relay choreography',
-                  detail:
-                    'Continue a reference video and compare the completed movement and heatmaps. Relay comparison is not available yet.',
-                  icon: 'play-forward-outline',
-                  status: 'Coming soon',
-                },
-              ]}
-              onExplore={() => changeTab('explore')}
-            />
-          </>
-        )}
-      </Page>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }

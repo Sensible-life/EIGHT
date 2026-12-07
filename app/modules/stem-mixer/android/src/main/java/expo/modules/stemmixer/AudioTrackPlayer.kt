@@ -87,9 +87,11 @@ internal class AudioTrackPlayer(
     // A nonzero speed can implicitly start Android's paused output. Empty its
     // queue first so no old audio can escape before the following pause call.
     if (!playing) reset(if (ended) 0 else positionFrame())
-    track.rate(rate.toFloat())
-    // Android can start a paused track when playback parameters are set.
-    if (!playing) track.pause()
+    try { track.rate(rate.toFloat()) }
+    finally {
+      // Also restore pause if a platform implementation rejects the new parameters.
+      if (!playing) track.pause()
+    }
   }
   fun loop(start: Double?, end: Double?) = synchronized(lock) {
     check(!closed)

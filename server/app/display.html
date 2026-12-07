@@ -132,6 +132,7 @@
           ><span id="dots" class="dots"><i></i><i></i><i></i></span><b class="badge"></b>
         </div>
         <p id="guide-reason" class="guide-reason hidden"></p>
+        <p id="guide-detail" class="guide-detail hidden"></p>
       </div>
       <aside id="panel" class="panel" aria-label="Music layers">
         <header class="panel-head">
@@ -140,6 +141,11 @@
         </header>
         <p id="panel-song" class="panel-song hidden"></p>
         <div id="panel-list" class="panel-list"></div>
+        <details id="timeline-analysis" class="timeline-analysis">
+          <summary>Project analysis <span>Current timeline</span></summary>
+          <div id="timeline-analysis-content"></div>
+          <button id="timeline-analysis-inspect" class="chip" type="button">View analysis details</button>
+        </details>
         <figure id="panel-camera" class="panel-camera hidden">
           <canvas id="panel-camera-canvas" width="320" height="240"></canvas>
           <figcaption><i id="panel-camera-dot"></i><span id="panel-camera-text"></span></figcaption>
@@ -218,6 +224,8 @@
       </label>
       <p id="privacy" class="info" style="margin: 0"></p>
     </aside>
+    <span id="persona-active" hidden style="position:fixed;bottom:1rem;left:1rem;z-index:20;background:#422f62;color:white;padding:.6rem 1rem;border-radius:.7rem;pointer-events:none"></span>
+    <span id="study-active" hidden class="study-active"></span>
     <dialog id="analysis-inspector" class="analysis-inspector" aria-labelledby="inspect-title">
       <header class="inspect-header">
         <div><h2 id="inspect-title">Analysis inspector</h2><span id="inspect-fresh" class="info"></span></div>
@@ -229,19 +237,48 @@
       </header>
       <div class="inspect-transport"><strong id="inspect-record"></strong><span id="inspect-clock"></span><span id="inspect-loop"></span></div>
       <p id="inspect-project-usage" class="info">Project timeline · no usable motion data</p>
-      <h3>Intervention timing · diagnostic only</h3>
-      <p id="inspect-eligibility" class="info">Waiting for session data.</p>
-      <pre id="inspect-eligibility-data">No timing data</pre>
-      <h3>Repeated movement on the timeline · diagnostic only</h3>
-      <p id="inspect-distant" class="info">Waiting for the phone's timeline comparison.</p>
-      <div id="inspect-distant-groups" class="inspect-repeat"></div>
+      <details class="study-panel" open>
+        <summary>User test / Demo · facilitator</summary>
+        <div class="inspect-actions">
+          <label>Phase <select id="study-phase">
+            <option value="off">Normal mode</option>
+            <option value="baseline">A · No AI (10–20 min)</option>
+            <option value="intro">Introduction (20–25 min)</option>
+            <option value="explore">B-1 · Layer exploration (25–35 min)</option>
+            <option value="intervention">B-2 · AI conditions → idea (35–50 min)</option>
+            <option value="review">Survey / Interview (50–65 min)</option>
+          </select></label>
+          <button id="study-apply" class="chip" type="button">Apply phase</button>
+          <button id="study-restart" class="chip" type="button">Reset phase count</button>
+          <button id="study-export" class="chip" type="button">Export test log</button>
+          <button id="study-new" class="chip" type="button">New run (clears test log)</button>
+        </div>
+        <p id="study-status" class="info" aria-live="polite"></p>
+        <p class="info">Choose an 8–16 count loop. B-2 evaluates all agreed conditions: three same-range takes (≥80% overlap), distant repeated four-count movements, waiting after a take, or continuously observed stillness. Waiting defaults to 30 seconds for testing (server INTERVENTION_WAIT_SECONDS). Ideas appear only outside recording, after a two-second settling interval; a 90-second cooldown and new attempts prevent repeated offers during the same pause. Other phases suppress suggestions. Phases change manually, not on a timer.</p>
+        <p class="info">Export before starting a new run, closing the room or restarting the server. Use a separate project per participant: New run clears only the test log and response ranking, not project videos. Try / Skip records a response, not compliance. Real timeline evidence is used; synthetic test history is excluded in these phases.</p>
+        <details><summary>Phase and event JSON</summary><pre id="study-data"></pre></details>
+      </details>
       <nav class="inspect-tabs" role="tablist" aria-label="Analysis categories">
+        <button class="chip" role="tab" aria-selected="false" data-inspect-tab="timeline" aria-controls="inspect-timeline">Timeline evidence</button>
         <button class="chip" role="tab" aria-selected="true" data-inspect-tab="live" aria-controls="inspect-live">Movement / counts</button>
         <button class="chip" role="tab" aria-selected="false" data-inspect-tab="compare" aria-controls="inspect-compare">Compare videos</button>
         <button class="chip" role="tab" aria-selected="false" data-inspect-tab="music" aria-controls="inspect-music">Music mood</button>
         <button class="chip" role="tab" aria-selected="false" data-inspect-tab="layers" aria-controls="inspect-layers">Layer usage</button>
+        <button class="chip" role="tab" aria-selected="false" data-inspect-tab="history" aria-controls="inspect-history">Test history</button>
         <button class="chip" role="tab" aria-selected="false" data-inspect-tab="packets" aria-controls="inspect-packets">JSON packets</button>
       </nav>
+      <section id="inspect-timeline" data-inspect-panel="timeline" role="tabpanel" hidden>
+        <h3>Why this intervention?</h3>
+        <div id="inspect-decision"><p>No content decision yet.</p></div>
+        <h3>Repeated movement on the timeline</h3>
+        <p class="info">Times below are positions on the choreography’s song timeline at 1×, not seconds inside a video file. Each match shows A start–end ↔ B start–end.</p>
+        <p class="info">Compare the exact four-count clips from saved project videos. Open the project on your phone and keep it connected to this display room. Matches appear here before the three-occurrence intervention condition is met.</p>
+        <p id="inspect-distant" class="info" aria-live="polite">Waiting for the phone's timeline comparison.</p>
+        <div id="inspect-distant-groups" class="inspect-repeat"></div>
+        <h3>Intervention timing</h3>
+        <p id="inspect-eligibility" class="info">Waiting for session data.</p>
+        <details><summary>Timing data JSON</summary><pre id="inspect-eligibility-data">No timing data</pre></details>
+      </section>
       <section id="inspect-live" data-inspect-panel="live" role="tabpanel">
         <div class="inspect-live-grid">
           <div><canvas id="inspect-camera" class="inspect-camera" width="320" height="240"></canvas>
@@ -282,12 +319,26 @@
         <h3>Current section</h3><p id="inspect-mood-section"></p><details><summary>All sections</summary><div id="inspect-sections"></div></details>
       </section>
       <section id="inspect-layers" data-inspect-panel="layers" role="tabpanel" hidden>
+        <h3>Movement–instrument alignment · current timeline</h3>
+        <p class="info">Experimental rhythmic association, not intent. Compare matching accent times, competing instruments and time-shifted controls. Only retained complete four-count windows are used; moved clips are compared with music at their new position.</p>
+        <div id="inspect-alignment"></div>
+        <h3>Supporting data · mixer settings</h3>
         <div class="inspect-actions"><span id="inspect-layer-status"></span><button id="inspect-baseline" class="chip" type="button">Set time baseline</button></div>
         <p class="info">Set a baseline, solo one layer and play for 10 seconds. Then mute it or pause: signal time should stop increasing (sampling ≈0.5s). Quiet audio below −39 dBFS is excluded. Test on the watch as well. Enabled time and detected-signal time do not prove that a dancer followed that instrument.</p>
         <div class="inspect-table-wrap"><table class="inspect-table"><thead><tr><th>Layer</th><th>Volume</th><th>State</th><th>Gain</th><th>dBFS est.</th><th>Gate</th><th>Enabled</th><th>Signal time</th><th>Δ baseline</th></tr></thead><tbody id="inspect-layer-rows"></tbody></table></div>
       </section>
+      <section id="inspect-history" data-inspect-panel="history" role="tabpanel" hidden>
+        <p class="info">SYNTHETIC TEST DATA · historical movement and layer preferences. No real recordings, timelines, mood analyses or user statistics are changed. Association is not proof that the dancer intended to follow an instrument.</p>
+        <div class="inspect-actions"><label>History profile <select id="persona-select"><option value="">Real history only / Off</option></select></label><button class="chip" id="persona-apply" type="button">Apply to this room</button><button class="chip" id="persona-reload" type="button">Reload history</button></div>
+        <p id="persona-applied" class="info"></p><p id="persona-status" aria-live="polite"></p>
+        <div id="persona-summary"></div>
+        <h3>Recommendation evidence preview</h3>
+        <label>Current project context <select id="persona-context"><option value="live">Live project (missing fields remain unknown)</option><option value="arms">Synthetic: arm-heavy / drums focus</option><option value="legs">Synthetic: leg-heavy / vocals focus</option></select></label>
+        <p class="info">Preview scenarios only affect this diagnostic ranking. Applying a profile supplies historical evidence to the agent; it does not simulate eligibility or record movement. Current-project focus tags are not yet supplied by the phone, so live layer-preference recommendations are withheld.</p>
+        <div id="persona-candidates"></div><details><summary>Historical profile and recommendation evidence JSON</summary><pre id="persona-json" tabindex="0"></pre></details>
+      </section>
       <section id="inspect-packets" data-inspect-panel="packets" role="tabpanel" hidden>
-        <label>Source <select id="inspect-source"><option value="telemetry">Phone transport / mixer / recorded sample</option><option value="room">Server movement aggregate</option><option value="webcam_out">Webcam outbound (camera page)</option><option value="music_analysis">Saved music analysis</option></select></label>
+        <label>Source <select id="inspect-source"><option value="telemetry">Phone transport / mixer / recorded sample</option><option value="room">Server movement aggregate</option><option value="webcam_out">Webcam outbound (camera page)</option><option value="music_analysis">Saved music analysis</option><option value="historical_profile">Synthetic historical profile / evidence preview</option><option value="similarity_review">Four-count video judgments</option></select></label>
         <p id="inspect-json-info" class="info"></p><pre id="inspect-json" tabindex="0"></pre>
       </section>
     </dialog>

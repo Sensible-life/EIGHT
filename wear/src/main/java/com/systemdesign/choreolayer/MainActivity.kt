@@ -20,8 +20,25 @@ class MainActivity : Activity(), MessageClient.RpcService {
     private lateinit var status: TextView
     private var titleView: TextView? = null
     private lateinit var mixerPanel: MixerPanel
-    private val mixerCommands = MixerCommandQueue()
+    private val mixerCommands = MixerCommandQueue { notifyPhone(it) }
     private val uiHandler = Handler(Looper.getMainLooper())
+    @Volatile private var phoneNode: String? = null
+    private var supportsWake = false
+    private var wakeSession = ""
+    private var wakeScheduled = false
+    private val wakePhone = Runnable {
+        wakeScheduled = false
+        val target = phoneNode
+        if (accepting && supportsWake && target != null)
+            Wearable.getMessageClient(this).sendMessage(target, "/layerlab/commands-ready", wakeSession.toByteArray(Charsets.UTF_8))
+    }
+    private fun notifyPhone(session: String) {
+        wakeSession = session
+        if (!wakeScheduled && accepting && supportsWake) {
+            wakeScheduled = true
+            uiHandler.postDelayed(wakePhone, 30)
+        }
+    }
     private val connectionTimeout = Runnable {
         mixerCommands.clear()
         mixerPanel.clear()
@@ -37,6 +54,7 @@ class MainActivity : Activity(), MessageClient.RpcService {
         WatchRpcHandler(haptics, mixerCommands) { input ->
             runOnUiThread {
                 if (accepting) {
+                    supportsWake = input.optInt("controlsVersion") >= 6
                     status.visibility = View.GONE
                     titleView?.visibility = View.GONE
                     mixerPanel.render(input)
@@ -83,6 +101,11 @@ class MainActivity : Activity(), MessageClient.RpcService {
 
     }
 
+    @Deprecated("Uses the Activity back callback for the existing native watch shell")
+    override fun onBackPressed() {
+        if (!mixerPanel.back()) super.onBackPressed()
+    }
+
     override fun onResume() {
         super.onResume()
         accepting = true
@@ -95,6 +118,10 @@ class MainActivity : Activity(), MessageClient.RpcService {
 
     override fun onPause() {
         accepting = false
+        uiHandler.removeCallbacks(wakePhone)
+        wakeScheduled = false
+        supportsWake = false
+        phoneNode = null
         uiHandler.removeCallbacks(connectionTimeout)
         mixerCommands.clear()
         mixerPanel.clear()
@@ -106,6 +133,8 @@ class MainActivity : Activity(), MessageClient.RpcService {
         super.onPause()
     }
 
-    override fun onRequest(nodeId: String, path: String, data: ByteArray): Task<ByteArray> =
-        Tasks.forResult(rpc.handle(path, data, accepting))
+    override fun onRequest(nodeId: String, path: String, data: ByteArray): Task<ByteArray> {
+        if (accepting && path == "/layerlab/mixer") phoneNode = nodeId
+        return Tasks.forResult(rpc.handle(path, data, accepting))
+    }
 }

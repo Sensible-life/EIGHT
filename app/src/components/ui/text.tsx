@@ -17,7 +17,7 @@ export function Text({ style, ...props }: TextProps) {
     <NestedText.Provider value>
       <NativeText
         {...props}
-        style={[!nested && { fontFamily: fonts.medium }, !nested && inheritedStyle, style]}
+        style={[!nested && { fontFamily: 'Manrope-Regular' }, !nested && inheritedStyle, style]}
       />
     </NestedText.Provider>
   );

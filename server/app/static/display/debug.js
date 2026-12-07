@@ -1,3 +1,4 @@
+import { evidenceSeconds } from './evidence-time.js';
 import { $, fill, pct } from './dom.js';
 export function installDebugDragging() {
   const panel = $('debug'),
@@ -94,16 +95,16 @@ export function roomDebug(data) {
     ['Arms / legs', b ? `${pct(b.upper)} / ${pct(b.lower)} (live · 30 s)` : '—'],
     ['Project timeline', data?.timelineUsage ? Object.entries(data.timelineUsage.shares).map(([k,v]) => `${k} ${pct(v)}`).join(' · ') + ` (${data.timelineUsage.sampleCount} approximate samples; unseen parts excluded)` : 'No usable timeline movement data'],
     [
-      'Limbs (8 colors)',
+      'Live limbs (not timeline colors)',
       b?.limbs
         ? Object.entries(b.limbs)
             .map(([k, v]) => `${k} ${pct(v)}${b.limbsNow ? ` (now ${pct(b.limbsNow[k])})` : ''}`)
             .join(' · ')
         : '—',
     ],
-    ['Less used', b ? b.underused.join(' · ') || 'none' : '—'],
+    ['Live less used', b ? b.underused.join(' · ') || 'none' : '—'],
     [
-      'Movement',
+      'Live movement',
       m
         ? [m.speed, m.size, m.direction, m.texture, m.lead && `lead ${m.lead}`, m.timing]
             .filter(Boolean)
@@ -111,7 +112,7 @@ export function roomDebug(data) {
         : '—',
     ],
     [
-      'Space',
+      'Live space',
       s ? `${s.zone} · ${s.level} · ${s.depth} · weight ${s.weight} · ${s.width} wide` : '—',
     ],
     ['Guide', a ? `${a.state}${p ? ` · ${p.kind} ${p.target}` : ''}` : '—'],
@@ -120,14 +121,14 @@ export function roomDebug(data) {
     [
       'Timers',
       t
-        ? `warm-up ${t.warmup}s · cooldown ${t.cooldown}s${t.answer != null ? ` · answer ${t.answer}s` : ''}`
+        ? `warm-up ${evidenceSeconds(t.warmup)} · cooldown ${evidenceSeconds(t.cooldown)}${t.answer != null ? ` · answer ${evidenceSeconds(t.answer)}` : ''}`
         : '—',
     ],
     [
       'Holding',
       t
         ? Object.entries(t.holding)
-            .map(([k, v]) => `${k} ${v}s`)
+            .map(([k, v]) => `${k} ${evidenceSeconds(v)}`)
             .join(' · ') || 'none'
         : '—',
     ],

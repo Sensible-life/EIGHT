@@ -14,6 +14,9 @@ from .interventions import handle_intervention_message
 from .preview import handle_preview_message
 from .diagnostics import handle_debug_message, request_debug
 from .music import handle_music_message, send_music, clear_music
+from .layer_alignment import handle_layer_alignment
+from .decision_context import handle_context
+from .study import handle_study_message, snapshot as study_snapshot, active as study_active, clear_proposal as clear_study_proposal
 
 router = APIRouter()
 
@@ -54,6 +57,8 @@ async def relay(ws: WebSocket, room: str, role: str):
         if stale is not None:
             release_all(state)
             state.pop("timeline_repetition", None)
+            state.pop("layer_alignment", None)
+            state.pop('decision_context', None)
             await clear_music(state)  # the new connection sends its own song
             await asyncio.gather(stale.close(code=1000), return_exceptions=True)
         # A demo page (?demo=1: its scripted dancer, read like a webcam) asks sooner, so its whole loop shows within a minute.
@@ -83,6 +88,8 @@ async def relay(ws: WebSocket, room: str, role: str):
         state["camera"] = ws
     else:
         state["viewers"].add(ws)
+        if state.get("layer_alignment"):
+            await ws.send_text(state["layer_alignment"])
         if (
             state["last"] is not None
             and state["last_at"] is not None
@@ -93,23 +100,35 @@ async def relay(ws: WebSocket, room: str, role: str):
         if manual:
             await ws.send_text(json.dumps(manual.packet(time.monotonic())))
         await send_music(ws, state)
+    if state.get('study'):
+        await ws.send_text(json.dumps(study_snapshot(state)))
+    if role == 'view' and state.get('last_decision'):
+        await ws.send_text(json.dumps(state['last_decision']))
     try:
         while True:
             raw = await ws.receive_text()
             # A completed take may carry up to 160 four-count motion descriptors.
-            if len(raw) > (256000 if role == 'camera' else 32768):
+            if len(raw) > (256000 if role == 'camera' else 131072):
                 continue
             try:
                 data = json.loads(raw)
                 if not isinstance(data, dict):
                     continue
-                if role != 'camera' and len(raw) > 16384 and data.get('type') != 'timeline_repetition':
+                if role != 'camera' and len(raw) > 16384 and data.get('type') not in ('timeline_repetition', 'layer_alignment', 'decision_context'):
+                    continue
+                if data.get('type') != 'decision_context' and role != 'camera' and len(raw)>32768:
+                    continue
+                if handle_context(state, role, data):
+                    continue
+                if await handle_layer_alignment(state, role, data):
                     continue
                 if await handle_preview_message(ws, state, role, data):
                     continue
                 if await handle_debug_message(ws, state, role, data):
                     continue
                 if await handle_music_message(ws, state, role, data):
+                    continue
+                if await handle_study_message(state, role, data):
                     continue
                 if await handle_intervention_message(state, role, data):
                     continue
@@ -179,6 +198,8 @@ async def relay(ws: WebSocket, room: str, role: str):
         if current_publisher:
             release_all(state)  # nobody is left to download the takes
             state.pop("timeline_repetition", None)
+            state.pop("layer_alignment", None)
+            state.pop('decision_context', None)
             state["publisher"] = None
             state["last"] = None
             state["last_at"] = None
@@ -203,6 +224,11 @@ async def relay(ws: WebSocket, room: str, role: str):
             rooms.pop(room, None)
         if current_publisher:
             await clear_music(state)
+            if state.get('study'):
+                clear_study_proposal(state, 'phone_disconnected')
+                state['study']['status'] = 'Phone disconnected — waiting for a live session.'
+                await broadcast(state, json.dumps(state['manual_intervention'].packet(time.monotonic())))
+                await broadcast(state, json.dumps(study_snapshot(state)))
             await broadcast(state, '{"active":false,"cells":[]}')
         elif disconnect_notice:
             await asyncio.gather(publisher.send_text(disconnect_notice), return_exceptions=True)

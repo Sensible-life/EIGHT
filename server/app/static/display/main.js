@@ -1,3 +1,4 @@
+import { createAnalysisSummary } from './analysis-summary.js';
 import { $, fill } from './dom.js';
 import { TEXT } from './messages.js';
 import { createDisplaySession } from './session.js';
@@ -13,6 +14,7 @@ import { createInspector } from './inspector.js';
 import { createCandidateBubble } from './candidate-bubble.js';
 import { createPanel } from './panel.js';
 import { createMusicReceiver, DEMO_MUSIC } from './music-data.js';
+import { createStudyPanel } from './study.js';
 const state = { lastData: null, sticky: false, debugOpen: false, proposalKind: null };
 
 const session = createDisplaySession();
@@ -35,7 +37,7 @@ const T = () => TEXT[lang];
 const { drawLabels } = createLabels({ getWords: () => T().label, isVisible: () => labelsOn });
 const lackingOf = (data) => (Array.isArray(data?.body?.underused) ? data.body.underused : []);
 const redrawLabels = () =>
-  drawLabels(state.lastData?.parts, state.lastData?.space, lackingOf(state.lastData), true);
+  drawLabels(state.lastData?.parts, state.lastData?.space, lackingOf(state.lastData), true, state.lastData?.timelineUsage);
 
 // ---- the character: "..." while it asks (one dot fills per second of an O), then the idea or a short answer ----
 let proposalEvidence = null, evidenceKey = null;
@@ -54,7 +56,7 @@ const { setHold, showGuide, setShares, setEffects } = createGuide({
     const key = proposal?.id ?? null;
     if (key !== evidenceKey) {
       evidenceKey = key;
-      proposalEvidence = proposal ? { summary: isDistant && distant?.status === 'ready' ? structuredClone(distant) : null, reason: proposal.reason ?? 'No saved timeline-video reference is attached to this intervention.' } : null;
+      proposalEvidence = proposal ? { summary: proposal.repetitionEvidence ?? (isDistant && distant?.status === 'ready' ? structuredClone(distant) : null), reason: proposal.reason ?? 'No saved timeline-video reference is attached to this intervention.' } : null;
     }
     evidenceButton.classList.toggle('hidden', !proposal);
 
@@ -106,13 +108,17 @@ setInterval(() => {
   ]);
 }, 1000);
 const inspector = createInspector({ room: session.room, setSubscription: enabled => send({ type: 'debug_enabled', enabled }) });
+const analysisSummary = createAnalysisSummary($('timeline-analysis-content'));
+$('timeline-analysis-inspect').onclick = () => inspector.openLayers();
 // Debug: the character says when the server's intervention conditions are met (no suggestion is made).
 const candidate = createCandidateBubble({ getWords: T, getEligibility: () => state.lastData?.interventionEligibility });
+const study = createStudyPanel({ send, onChange: () => intervention.render() });
 const intervention = createIntervention({
   send,
   showGuide,
   getWords: T,
-  getAutomatic: () => (session.automatic ? state.lastData?.agent : null) ?? candidate.agent(),
+  allowTrigger: () => !study.active,
+  getAutomatic: () => study.active || state.lastData?.decisionManaged ? null : (session.automatic ? state.lastData?.agent : null) ?? candidate.agent(),
 });
 $('candidate-bubble').checked = candidate.enabled;
 $('candidate-bubble').onchange = (e) => {
@@ -145,13 +151,14 @@ function render(data) {
     return;
   }
   state.lastData = data;
+  analysisSummary.body(data.timelineUsage);
   setStatus(data.active ? (isDemo ? 'sim' : 'live') : 'waiting', !!data.active);
   $('mode').textContent =
     data.missionTitle && !isDemo ? ` · MISSION · ${data.missionTitle}` : ` · ${modeLabel}`;
   if (Object.hasOwn(data, 'timelineUsage')) $('mode').textContent += data.timelineUsage ? ' · PROJECT TIMELINE' : ' · NO TIMELINE DATA';
   else if (Object.hasOwn(data, 'latestTakeUsage')) $('mode').textContent += data.latestTakeUsage ? ' · LATEST SAVED TAKE' : ' · NO TAKE DATA';
   else if (Object.hasOwn(data, 'projectRecordedUsage')) $('mode').textContent += data.projectRecordedUsage ? ' · PROJECT SAVED TAKES' : ' · PROJECT DATA UNAVAILABLE';
-  drawLabels(data.active ? data.parts : null, data.active ? data.space : null, data.active ? lackingOf(data) : []);
+  drawLabels(data.active ? data.parts : null, data.active ? data.space : null, data.active ? lackingOf(data) : [], false, data.timelineUsage);
   paintEight(data);
   setShares(limbShares(data, eightNow())); // the orbit tilts toward the limbs the 8 paints pink
   intervention.render();
@@ -164,12 +171,16 @@ function connect() {
     music.reset(); // a song held from before the drop may be gone; the server sends what it holds right after this
     setStatus('waiting', false);
     intervention.setConnected(true);
+    study.connected(true);
     inspector.connected();
+    analysisSummary.connected(true);
   };
   view.onmessage = (e) => {
     try {
       const packet = JSON.parse(e.data);
       if (music.receive(packet)) return;
+      if (study.receive(packet)) return;
+      if (packet.type === 'layer_alignment') analysisSummary.alignment(packet.value);
       if (inspector.receive(packet)) return;
       if (!intervention.receive(packet)) render(packet);
     } catch {
@@ -178,6 +189,8 @@ function connect() {
   };
   view.onclose = () => {
     intervention.setConnected(false);
+    study.connected(false);
+    analysisSummary.connected(false);
     clear('disconnected');
     if (!disposed) reconnectTimer = setTimeout(connect, 2000);
   };

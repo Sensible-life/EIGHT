@@ -29,7 +29,7 @@ export type SavedTake = {
 export type SaveRecording = (take: SavedTake) => Promise<{ motifId: string; replaced: unknown }>;
 export type RemoveRecording = (motifId: string, replaced: unknown) => void;
 export type TakeStatus = 'recording' | 'transferring' | 'saving' | 'saved' | 'failed';
-export type TakeItem = { id: string; status: TakeStatus; start: number | null; end: number | null; recordedAt: number; message?: string; canRetry?: boolean };
+export type TakeItem = { id: string; motifId?: string; duration?: number; status: TakeStatus; start: number | null; end: number | null; recordedAt: number; message?: string; canRetry?: boolean };
 
 type Job = {
   id: string; recordedAt: number; startedAt: number; start: number | null; last: number; offset: number; rate: number; mix: Mix;
@@ -154,7 +154,7 @@ export function useSessionRecording({
         tracking.finishTake(true, id);
         callbacks.current.onSaved(id);
         callbacks.current.release(id);
-        patchTake(id, { status: 'saved', message: undefined, canRetry: false });
+        patchTake(id, { status: 'saved', motifId: result.motifId, message: undefined, canRetry: false });
       } catch (e) {
         if (jobs.current.get(id) === job && !job.lost) fail(id, `Could not save · ${displayMessage(e)}`, true); // the server keeps its copy: Retry downloads it again
       }
@@ -218,7 +218,7 @@ export function useSessionRecording({
         fail(id, 'No music was playing. Play the track while recording.');
         return;
       }
-      patchTake(id, { status: 'transferring', start: job.start, end: job.last });
+      patchTake(id, { status: 'transferring', start: job.start, end: job.last, duration: job.offset + (job.last - job.start) / job.rate });
       job.timer = setTimeout(() => {
         if (!job.url && !job.lost) {
           discardJob(id);

@@ -80,5 +80,6 @@ export function useProjectCreation() {
     } finally { locked.current = false; }
   };
   return { file, stems, setStems, job, jobs, phase, error, data, pick, create, open, refresh,
+    continueLater: () => { upload.current?.abort(); setPhase('choose'); router.replace('/workspace'); },
     clear: () => { setFile(null); setJob(null); setError(''); }, busy: phase !== 'choose' };
 }

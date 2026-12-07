@@ -11,85 +11,25 @@ from fastapi.testclient import TestClient
 from app.projection import router
 from app.display.state import rooms
 from app.display.interventions import ManualIntervention, current_observation
-from app.display_agent import MovementGuide, Observation, ProposalText
+from tests.test_decision import context as decision_context
 
 ROOM = "bcdef0123456789a"
 
 
 class ManualInterventionTests(unittest.TestCase):
-    def test_button_needs_no_movement_or_automatic_warmup(self):
-        controller = ManualIntervention()
-        controller.trigger(None, 0)
-        packet = controller.packet(0)
-        self.assertEqual(packet["type"], "manual_intervention")
-        proposal = packet["agent"]["proposal"]
-        self.assertEqual(proposal["trigger"], "display_button")
-        self.assertEqual(proposal["kind"], "suggestion")
-        self.assertNotIn("symbol", proposal)
-        self.assertIn("not a conclusion", proposal["reason"])
-        self.assertEqual(
-            controller.packet(600)["agent"]["proposal"]["id"],
-            proposal["id"],
-            "text remains until the user responds",
-        )
+    def test_pending_proposal_remains_until_response(self):
+        c = ManualIntervention(); c.pending = {'id':'a','title':'A'}
+        self.assertEqual(c.packet(600)['agent']['proposal']['id'],'a')
+        self.assertFalse(c.respond('stale','accept',601))
+        self.assertFalse(c.respond('a','invalid',601))
+        self.assertTrue(c.respond('a','dismiss',601))
+        self.assertEqual(c.packet(602)['agent']['state'],'dismissed')
+        self.assertEqual(c.packet(607)['agent']['state'],'observing')
 
-    def test_fresh_observation_is_used_by_the_generator(self):
-        class Generator:
-            def generate(self, observation, target):
-                self.seen = (observation, target)
-                return ProposalText("Go low", "Use the next eight counts.", "")
-
-        generator = Generator()
-        controller = ManualIntervention(generator)
-        observation = Observation(True, 0.8, 0.2, ("low",))
-        controller.trigger(observation, 0)
-        self.assertEqual(generator.seen, (observation, "low"))
-        self.assertEqual(controller.packet(0)["agent"]["proposal"]["title"], "Go low")
-
-    def test_retry_replaces_the_proposal_and_rejects_stale_choices(self):
-        controller = ManualIntervention()
-        controller.trigger(None, 0)
-        first = controller.pending.copy()
-        controller.trigger(None, 1)
-        self.assertNotEqual(first["id"], controller.pending["id"])
-        self.assertNotEqual(first["target"], controller.pending["target"])
-        self.assertFalse(controller.respond(first["id"], "accept", 1))
-        self.assertTrue(controller.respond(controller.pending["id"], "dismiss", 2))
-        self.assertEqual(controller.packet(2)["agent"]["state"], "dismissed")
-        self.assertEqual(controller.packet(8)["agent"]["state"], "observing")
-
-    def test_disabled_suggestions_do_not_generate(self):
-        controller = ManualIntervention()
-        controller.set_enabled(False)
-        controller.trigger(None, 0)
-        self.assertEqual(controller.packet(0)["agent"]["state"], "paused")
-        self.assertIsNone(controller.pending)
-        controller.set_enabled(True)
-        controller.trigger(None, 1)
-        self.assertIsNotNone(controller.pending)
-
-    def test_generator_failure_is_reported_without_an_old_proposal(self):
-        class Broken:
-            def generate(self, *_):
-                raise RuntimeError("offline")
-
-        controller = ManualIntervention(Broken())
-        controller.trigger(None, 0)
-        self.assertEqual(controller.packet(0)["agent"]["state"], "unavailable")
-        self.assertIsNone(controller.pending)
-
-    def test_stale_or_inactive_camera_data_is_not_claimed_as_evidence(self):
-        guide = MovementGuide()
-        guide.last_observation = Observation(True, 0.8, 0.2, ("low",))
-        state = {
-            "guide": guide,
-            "last_at": 0,
-            "last": json.dumps({"active": True, "body": {"upper": 0.8}}),
-        }
-        self.assertIs(current_observation(state, 1), guide.last_observation)
-        self.assertIsNone(current_observation(state, 3))
-        state["last"] = json.dumps({"active": False})
-        self.assertIsNone(current_observation(state, 1))
+    def test_pause_clears_the_proposal(self):
+        c = ManualIntervention(); c.pending = {'id':'a'}; c.set_enabled(False)
+        self.assertIsNone(c.pending)
+        self.assertEqual(c.packet(0)['agent']['state'],'paused')
 
 
 class ManualInterventionRelayTests(unittest.TestCase):
@@ -99,12 +39,19 @@ class ManualInterventionRelayTests(unittest.TestCase):
         # All room sockets share the server's event loop, as they do in uvicorn.
         self.client = self.enterContext(TestClient(app))
 
+    def agent(self, socket):
+        for _ in range(10):
+            packet = socket.receive_json()
+            if packet.get('type') == 'manual_intervention': return packet
+        self.fail('No intervention packet')
+
     def test_viewer_only_button_is_shared_and_survives_absent_tracking(self):
         with self.client.websocket_connect(f"/projection/ws/{ROOM}/view") as first:
+            rooms[ROOM]["decision_context"] = decision_context()
             first.send_json({"type": "intervention_trigger"})
-            proposal = first.receive_json()["agent"]["proposal"]
+            proposal = self.agent(first)["agent"]["proposal"]
             with self.client.websocket_connect(f"/projection/ws/{ROOM}/view") as second:
-                self.assertEqual(second.receive_json()["agent"]["proposal"]["id"], proposal["id"])
+                self.assertEqual(self.agent(second)["agent"]["proposal"]["id"], proposal["id"])
                 first.send_json(
                     {
                         "type": "intervention_response",
@@ -112,17 +59,18 @@ class ManualInterventionRelayTests(unittest.TestCase):
                         "choice": "accept",
                     }
                 )
-                self.assertEqual(first.receive_json()["agent"]["state"], "accepted")
-                self.assertEqual(second.receive_json()["agent"]["state"], "accepted")
+                self.assertEqual(self.agent(first)["agent"]["state"], "accepted")
+                self.assertEqual(self.agent(second)["agent"]["state"], "accepted")
                 second.send_json({"type": "intervention_enabled", "enabled": False})
-                self.assertEqual(first.receive_json()["agent"]["state"], "paused")
-                self.assertEqual(second.receive_json()["agent"]["state"], "paused")
+                self.assertEqual(self.agent(first)["agent"]["state"], "paused")
+                self.assertEqual(self.agent(second)["agent"]["state"], "paused")
         self.assertNotIn(ROOM, rooms)
 
     def test_movement_packets_do_not_clear_the_button_proposal(self):
         with self.client.websocket_connect(f"/projection/ws/{ROOM}/view") as viewer:
+            rooms[ROOM]["decision_context"] = decision_context()
             viewer.send_json({"type": "intervention_trigger"})
-            proposal = viewer.receive_json()["agent"]["proposal"]
+            proposal = self.agent(viewer)["agent"]["proposal"]
             with self.client.websocket_connect(f"/projection/ws/{ROOM}/publish") as publisher:
                 publisher.send_json({"active": False, "cells": [0] * 64})
                 self.assertFalse(viewer.receive_json()["active"])

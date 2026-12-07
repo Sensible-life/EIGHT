@@ -11,6 +11,7 @@ from typing import Dict, List, Optional, Tuple
 import librosa
 import numpy as np
 from .music_descriptors import describe_music
+from .layer_rhythm import analyze_layer_rhythm
 
 log = logging.getLogger(__name__)
 
@@ -24,6 +25,14 @@ def _describe_optional(y, stems, sections):
         return describe_music(y, stems, SR, sections)
     except Exception:
         log.exception("Could not compute optional music descriptors")
+        return None
+
+
+def _rhythm_optional(stems):
+    try:
+        return analyze_layer_rhythm(stems, SR)
+    except Exception:
+        log.exception("Could not compute optional layer rhythm; playback remains available")
         return None
 
 
@@ -418,5 +427,6 @@ def analyze(
         "accents": accents,
         "stemEvents": events,
         "envelope": envelope,
+        "layerRhythm": _rhythm_optional(st),
         "descriptors": descriptors,
     }

@@ -16,6 +16,8 @@ export default function ChooseMusicScreen() {
   if (flow.busy) return <WorkspacePage>
     <AnalyzingMusic title={flow.phase === 'save' ? 'Saving your project…' : flow.phase === 'upload' ? 'Uploading your music…' : 'Analyzing your music…'} detail={flow.phase === 'process' && flow.job ? `${flow.job.stage} · ${Math.round(flow.job.progress * 100)}%` : flow.phase === 'save' ? 'Saving layers on this device.' : ''} />
     {!!flow.error && <Text accessibilityLiveRegion="polite" style={ws.detail}>{flow.error}</Text>}
+    {flow.phase !== 'save' && <WorkspaceButton title={flow.phase === 'upload' ? 'Cancel upload' : 'Continue later'} secondary onPress={flow.continueLater} />}
+    {flow.phase === 'process' && <Text style={ws.detail}>Analysis continues on the server. Open Music library to resume.</Text>}
   </WorkspacePage>;
   const localIds = new Set(flow.data.projects.filter(p => p.server === flow.data.server).map(p => p.job.id));
   const availableJobs = flow.jobs.filter(job => !localIds.has(job.id));
