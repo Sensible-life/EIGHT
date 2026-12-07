@@ -1,0 +1,599 @@
+<h2>잔상 · 별똥별 꼬리 · 반짝이: 나오는 위치 고르기</h2>
+<p class="subtitle">세 효과마다 나오는 위치를 고를 수 있어요. 직전 자리는 캐릭터 전체 모양에서, 꼬리는 둥근 꼬리 끝에서 나와요. 끄기를 누르면 그 효과만 꺼져요. 몸 모양과 움직임은 v9 그대로예요.</p>
+
+<style>
+  .g7-stage{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;border-radius:12px;
+    background:radial-gradient(ellipse at 50% 50%,#282244 0%,#221d3d 40%,#1e1936 70%,#1a1730 100%)}
+  .g7-layer{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+  .g7-z0{z-index:0}.g7-z1{z-index:1}.g7-z2{z-index:2}.g7-z3{z-index:3}
+  .g7-bubble{position:absolute;z-index:6;transform:translate(-50%,-100%);padding:.9% 1.9%;border-radius:999px;
+    background:linear-gradient(135deg,#aaa6d6,#a2b2de 52%,#c6a3cf);color:#fff;font:600 13px/1.2 Manrope,system-ui,sans-serif;
+    white-space:nowrap;opacity:0;transition:opacity .4s}
+  .g7-bubble.show{opacity:1}
+  .g7-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0 4px}
+  .g7-controls .lab{font-size:12px;opacity:.7;margin-right:4px}
+  .g7-controls button{padding:6px 12px;border-radius:999px;border:1px solid #8884;background:transparent;color:inherit;font:inherit;font-size:13px;cursor:pointer}
+  .g7-controls button.on{background:#8e88d833;border-color:#8e88d8}
+  .g7-read{font-size:12px;opacity:.75;margin-left:6px;font-variant-numeric:tabular-nums}
+  .g7-controls input[type=range]{width:100px;vertical-align:middle}
+</style>
+
+<div class="g7-stage" id="g7-stage">
+  <svg class="g7-layer g7-z0" viewBox="0 0 1280 720" aria-hidden="true">
+    <defs><clipPath id="g7-far"><rect x="-500" y="-60" width="1000" height="60"/></clipPath></defs>
+    <g class="g7-track" transform="translate(652.5 390) rotate(-18.18)" opacity="0">
+      <image href="/files/eight-orbit.svg" x="-491.5" y="-56" width="983" height="112" clip-path="url(#g7-far)"/>
+    </g>
+  </svg>
+  <canvas class="g7-layer g7-z0" id="g7-back"></canvas>
+  <svg class="g7-layer g7-z1" viewBox="0 0 1280 720" aria-hidden="true">
+    <defs>
+      <linearGradient id="g7-left" gradientUnits="userSpaceOnUse" x1="0" y1="104" x2="0" y2="651">
+        <stop id="g7-arm_l" offset="0" stop-color="#cdacd9"/><stop id="g7-leg_l" offset="1" stop-color="#4c61d5"/>
+      </linearGradient>
+      <linearGradient id="g7-right" gradientUnits="userSpaceOnUse" x1="0" y1="104" x2="0" y2="651">
+        <stop id="g7-arm_r" offset="0" stop-color="#cdacd9"/><stop id="g7-leg_r" offset="1" stop-color="#4c61d5"/>
+      </linearGradient>
+      <linearGradient id="g7-across" gradientUnits="userSpaceOnUse" x1="459" y1="0" x2="820" y2="0">
+        <stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff" stop-opacity="1"/>
+      </linearGradient>
+      <mask id="g7-rightside" style="mask-type:alpha" maskUnits="userSpaceOnUse" x="0" y="0" width="1280" height="720">
+        <rect width="1280" height="720" fill="url(#g7-across)"/>
+      </mask>
+      <clipPath id="g7-eightclip"><path id="g7-outline" clip-rule="evenodd" d=""/></clipPath>
+    </defs>
+    <g id="g7-eightfill" clip-path="url(#g7-eightclip)" style="transition:opacity .6s">
+      <rect x="440" y="90" width="400" height="580" fill="url(#g7-left)"/>
+      <rect x="440" y="90" width="400" height="580" fill="url(#g7-right)" mask="url(#g7-rightside)"/>
+    </g>
+  </svg>
+  <svg class="g7-layer g7-z2" viewBox="0 0 1280 720" aria-hidden="true">
+    <defs><clipPath id="g7-near"><rect x="-500" y="0" width="1000" height="60"/></clipPath></defs>
+    <g class="g7-track" transform="translate(652.5 390) rotate(-18.18)" opacity="0">
+      <image href="/files/eight-orbit.svg" x="-491.5" y="-56" width="983" height="112" clip-path="url(#g7-near)"/>
+    </g>
+  </svg>
+  <canvas class="g7-layer g7-z3" id="g7-front"></canvas>
+  <div class="g7-bubble" id="g7-bubble">Try reaching up high?</div>
+</div>
+
+<div class="g7-controls">
+  <span class="lab">몸 사용</span>
+  <button data-preset="idle">아무도 없음</button>
+  <button data-preset="even" class="on">고르게</button>
+  <button data-preset="arm_r">오른팔 많이</button>
+  <button data-preset="arm_l">왼팔 많이</button>
+  <button data-preset="leg_r">오른다리 많이</button>
+  <span class="g7-read" id="g7-tilt"></span>
+</div>
+<div class="g7-controls">
+  <span class="lab">보기</span>
+  <button id="g7-talk">캐릭터가 말하기</button>
+  <button id="g7-zoom">캐릭터 크게 보기</button>
+  <button id="g7-line">궤도 선 희미하게</button>
+</div>
+<div class="g7-controls">
+  <span class="lab" style="min-width:72px">잔상</span>
+  <button data-fx="ghost" data-at="prev" class="on">직전 자리</button><button data-fx="ghost" data-at="tail">꼬리</button><button data-fx="ghost" data-at="off">끄기</button>
+  <span class="lab" style="margin-left:6px">길이</span><input type="range" id="g7-ghostlen" min=".3" max="2.5" step=".1" value="1.2"><span class="g7-read" id="g7-ghostlen-read">1.2×</span>
+</div>
+<div class="g7-controls">
+  <span class="lab" style="min-width:72px">별똥별 꼬리</span>
+  <button data-fx="comet" data-at="prev" class="on">직전 자리</button><button data-fx="comet" data-at="tail">꼬리</button><button data-fx="comet" data-at="off">끄기</button>
+  <span class="lab" style="margin-left:6px">길이</span><input type="range" id="g7-trail" min=".3" max="2.5" step=".1" value="1.2"><span class="g7-read" id="g7-trail-read">1.2×</span>
+</div>
+<div class="g7-controls">
+  <span class="lab" style="min-width:72px">반짝이</span>
+  <button data-fx="spark" data-at="prev">직전 자리</button><button data-fx="spark" data-at="tail" class="on">꼬리</button><button data-fx="spark" data-at="off">끄기</button>
+  <span class="lab" style="margin-left:6px">양</span><input type="range" id="g7-spark" min=".2" max="2.5" step=".1" value="1"><span class="g7-read" id="g7-spark-read">1.0×</span>
+</div>
+<div class="g7-controls">
+  <span class="lab">늘어나는 정도</span><input type="range" id="g7-stretch" min="0" max="2" step=".1" value="1"><span class="g7-read" id="g7-stretch-read">1.0×</span>
+  <span class="lab" style="margin-left:6px">꼬리 휘날림</span><input type="range" id="g7-swing" min="0" max="60" step="5" value="30"><span class="g7-read" id="g7-swing-read">30°</span>
+  <span class="lab" style="margin-left:6px">몸 휘어짐</span><input type="range" id="g7-curl" min="0" max="2" step=".1" value="1"><span class="g7-read" id="g7-curl-read">1.0×</span>
+  <span class="lab" style="margin-left:6px">출렁임</span><input type="range" id="g7-wave" min="0" max="2" step=".1" value="1"><span class="g7-read" id="g7-wave-read">1.0×</span>
+</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const stage = $('g7-stage'), bubble = $('g7-bubble');
+  const tracks = stage.querySelectorAll('.g7-track');
+  const cBack = $('g7-back'), cFront = $('g7-front');
+  const ctxB = cBack.getContext('2d'), ctxF = cFront.getContext('2d');
+  const off = document.createElement('canvas'), ctxO = off.getContext('2d');
+  const trailB = document.createElement('canvas'), trailF = document.createElement('canvas');
+  const ctxTB = trailB.getContext('2d'), ctxTF = trailF.getContext('2d');
+  fetch('/files/eight-d.json').then(r => r.json()).then(j => $('g7-outline').setAttribute('d', j.d));
+
+  const CX = 652.5, CY = 390, RX = 491.5, RY = 56, PERIOD = 14, HOME = 2.5, DESIGN_TILT = -18.18, MAX_TILT = 30;
+  const TURN = Math.PI * 2, SPEED = TURN / PERIOD, DEG = Math.PI / 180;
+  let angle = 0.4, tilt = DESIGN_TILT, targetTilt = 0, talking = false, arrival = null, zoom = 1;
+  let stretchGain = 1, maxSwing = 30, curlGain = 1, waveGain = 1, trailGain = 1.2, sparkGain = 1, ghostLen = 1.2;
+  // where each effect comes out: 'prev' = the ghost's whole silhouette, left where it was; 'tail' = the tail's round end
+  const fx = { ghost: 'prev', comet: 'prev', spark: 'tail' };
+
+  const PRESETS = {
+    idle: null,
+    even: { arm_l: .25, arm_r: .25, leg_l: .25, leg_r: .25 },
+    arm_r: { arm_l: .15, arm_r: .55, leg_l: .15, leg_r: .15 },
+    arm_l: { arm_l: .55, arm_r: .15, leg_l: .15, leg_r: .15 },
+    leg_r: { arm_l: .15, arm_r: .15, leg_l: .15, leg_r: .55 },
+  };
+  const mix = (a, b, t) => '#' + [0, 2, 4].map(i => Math.round(parseInt(a.substr(i + 1, 2), 16) * (1 - t) + parseInt(b.substr(i + 1, 2), 16) * t).toString(16).padStart(2, '0')).join('');
+  const colorOf = (s) => { const t = Math.max(-1, Math.min(1, (s - .25) / .15)); return t >= 0 ? mix('#8e88d8', '#cdacd9', t) : mix('#8e88d8', '#4c61d5', -t); };
+  function setUsage(name) {
+    const u = PRESETS[name];
+    for (const b of document.querySelectorAll('[data-preset]')) b.classList.toggle('on', b.dataset.preset === name);
+    $('g7-eightfill').style.opacity = u ? 1 : .5;
+    for (const p of ['arm_l', 'arm_r', 'leg_l', 'leg_r']) $('g7-' + p).setAttribute('stop-color', u ? colorOf(u[p]) : (p.startsWith('arm') ? '#cdacd9' : '#4c61d5'));
+    if (!u) { targetTilt = DESIGN_TILT; return; }
+    const d = (u.arm_r + u.leg_l) - (u.arm_l + u.leg_r);
+    targetTilt = -MAX_TILT * Math.max(-1, Math.min(1, d / .4));
+  }
+  for (const b of document.querySelectorAll('[data-preset]')) b.onclick = () => setUsage(b.dataset.preset);
+  setUsage('even');
+
+  $('g7-talk').onclick = () => {
+    talking = !talking;
+    $('g7-talk').classList.toggle('on', talking);
+    bubble.classList.remove('show');
+    if (talking) {
+      const distance = (((HOME - angle) % TURN) + TURN) % TURN;
+      arrival = { start: angle, distance, at: performance.now(), ms: Math.max(400, Math.min(2200, distance / SPEED * 1000)) };
+    } else { arrival = null; cycT = 0; }
+  };
+  $('g7-zoom').onclick = () => { zoom = zoom === 1 ? 2 : 1; $('g7-zoom').classList.toggle('on', zoom === 2); history.length = 0; sparks.length = 0; copies.length = 0; lastTip = null; prevHc = null; };
+  let lineOn = false;
+  $('g7-line').onclick = () => { lineOn = !lineOn; $('g7-line').classList.toggle('on', lineOn); for (const t of tracks) t.setAttribute('opacity', lineOn ? .25 : 0); };
+  const slider = (id, unit, set) => { $(id).oninput = (e) => { const v = +e.target.value; set(v); $(id + '-read').textContent = (unit === '°' ? v : v.toFixed(1)) + unit; }; };
+  slider('g7-stretch', '×', v => stretchGain = v);
+  slider('g7-swing', '°', v => maxSwing = v);
+  slider('g7-curl', '×', v => curlGain = v);
+  slider('g7-wave', '×', v => waveGain = v);
+  slider('g7-trail', '×', v => trailGain = v);
+  slider('g7-spark', '×', v => sparkGain = v);
+  slider('g7-ghostlen', '×', v => ghostLen = v);
+  for (const b of document.querySelectorAll('[data-fx]')) b.onclick = () => {
+    fx[b.dataset.fx] = b.dataset.at;
+    for (const o of document.querySelectorAll(`[data-fx="${b.dataset.fx}"]`)) o.classList.toggle('on', o === b);
+  };
+
+  // "잔잔한 웅": a soft push every 3 s, never close to stopping; one lap per 14 s on average
+  const SOFT = { dur: 3.0, floor: .5, rise: .3, decay: .35 };
+  const pushShape = (u, c) => u < c.rise ? c.floor + (1 - c.floor) * (u / c.rise) ** 2 : c.floor + (1 - c.floor) * Math.exp(-(u - c.rise) / c.decay);
+  let cycMean = 0; for (let i = 0; i < 200; i++) cycMean += pushShape((i + .5) / 200, SOFT) / 200;
+  let cycT = 0;
+
+  // the supplied droplet (viewBox units; 1 unit = 0.5 frame px at --buddy-width 56)
+  const U = .5, R0 = 43.8, EYE_TO_CENTER = 17.21, REST_LEN = 62.71;
+  const PROFILE = [];
+  for (let i = 0; i <= 200; i++) {
+    const u = i / 200, v = 1 - u;
+    const x = v ** 3 * 137.6 + 3 * v * v * u * 137.6 + 3 * v * u * u * 117.99 + u ** 3 * 93.8;
+    const y = v ** 3 * 45.354 + 3 * v * v * u * 69.544 + 3 * v * u * u * 108.068 + u ** 3 * 108.068;
+    PROFILE.push([(y - 45.354) / REST_LEN, (x - 93.8) / R0]);
+  }
+  // the droplet's half-width at t (0 = head centre, 1 = bottom). Its bottom is round: near t = 1 the
+  // width goes like sqrt(1 - t), which is what keeps the outline smooth through the tip
+  const restWidth = (t) => {
+    if (t >= 1) return 0;
+    const near = 1 - PROFILE[PROFILE.length - 2][0];
+    if (1 - t < near) return PROFILE[PROFILE.length - 2][1] * Math.sqrt((1 - t) / near);
+    for (let i = 1; i < PROFILE.length; i++) if (PROFILE[i][0] >= t) {
+      const [a0, w0] = PROFILE[i - 1], [a1, w1] = PROFILE[i];
+      return w0 + (w1 - w0) * ((t - a0) / Math.max(1e-6, a1 - a0));
+    }
+    return 0;
+  };
+  // the stretched body: full under the head, sweeping down to a narrow neck, ending in a small round cap.
+  // Every piece meets the next with the same slope, so there is no corner anywhere
+  const RTIP = .26;
+  const longWidth = (t, capT) => {
+    const tc = 1 - capT;
+    if (t >= 1) return 0;
+    if (t > tc) { const q = (t - tc) / capT; return RTIP * Math.sqrt(Math.max(0, 1 - q * q)); }
+    const v = Math.pow(t / tc, .85), g = (1 - v) * (1 - v) * (1 + 2 * v);
+    return RTIP + (1 - RTIP) * g;
+  };
+  const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const wrap = (a) => ((a % TURN) + TURN + Math.PI) % TURN - Math.PI;
+
+  function sizeCanvas() { const r = devicePixelRatio || 1; for (const c of [cBack, cFront, off, trailB, trailF]) { c.width = stage.clientWidth * r; c.height = stage.clientHeight * r; } }
+  new ResizeObserver(sizeCanvas).observe(stage);
+  sizeCanvas();
+  const point = (phase, deg) => {
+    const t = deg * DEG, x = RX * Math.cos(phase), y = RY * Math.sin(phase);
+    return [CX + x * Math.cos(t) - y * Math.sin(t), CY + x * Math.sin(t) + y * Math.cos(t)];
+  };
+  // centripetal Catmull-Rom through every point: one closed curve whose direction never jumps,
+  // and which cannot form cusps or little loops between points that sit close together
+  function curve(c, pts, k) {
+    const n = pts.length, P = (i) => pts[(i + n) % n];
+    c.moveTo(pts[0][0] * k, pts[0][1] * k);
+    for (let i = 0; i < n; i++) {
+      const p0 = P(i - 1), p1 = P(i), p2 = P(i + 1), p3 = P(i + 2);
+      const d1 = Math.max(1e-4, Math.hypot(p1[0] - p0[0], p1[1] - p0[1]));
+      const d2 = Math.max(1e-4, Math.hypot(p2[0] - p1[0], p2[1] - p1[1]));
+      const d3 = Math.max(1e-4, Math.hypot(p3[0] - p2[0], p3[1] - p2[1]));
+      const a1 = Math.sqrt(d1), a2 = Math.sqrt(d2), a3 = Math.sqrt(d3);
+      const b1 = [0, 1].map(q => (d1 * p2[q] - d2 * p0[q] + (2 * d1 + 3 * a1 * a2 + d2) * p1[q]) / (3 * a1 * (a1 + a2)));
+      const b2 = [0, 1].map(q => (d3 * p1[q] - d2 * p3[q] + (2 * d3 + 3 * a3 * a2 + d2) * p2[q]) / (3 * a3 * (a3 + a2)));
+      c.bezierCurveTo(b1[0] * k, b1[1] * k, b2[0] * k, b2[1] * k, p2[0] * k, p2[1] * k);
+    }
+    c.closePath();
+  }
+  // a spring-driven chain of angles: each joint follows the one before it, a little later than the last
+  function makeChain(n, kFirst, kLast) {
+    return { a: new Array(n).fill(0), v: new Array(n).fill(0), k: Array.from({ length: n }, (_, j) => kFirst + (kLast - kFirst) * j / Math.max(1, n - 1)) };
+  }
+  function stepChain(ch, targetOf, dt) {
+    for (let j = 0; j < ch.a.length; j++) {
+      const target = targetOf(j, j ? ch.a[j - 1] : null), k = ch.k[j], c = 2 * Math.sqrt(k) * .5;
+      ch.v[j] += (wrap(target - ch.a[j]) * k - ch.v[j] * c) * dt;
+      ch.a[j] += ch.v[j] * dt;
+    }
+  }
+  // Catmull-Rom through evenly spaced values: a smooth curve through the joint angles
+  const cr = (vals, u) => {
+    const n = vals.length - 1, x = Math.max(0, Math.min(n, u * n)), i = Math.min(n - 1, Math.floor(x)), f = x - i;
+    const V = (j) => vals[Math.max(0, Math.min(n, j))], p0 = V(i - 1), p1 = V(i), p2 = V(i + 1), p3 = V(i + 2);
+    return .5 * (2 * p1 + (-p0 + p2) * f + (2 * p0 - 5 * p1 + 4 * p2 - p3) * f * f + (-p0 + 3 * p1 - 3 * p2 + p3) * f * f * f);
+  };
+
+  const N = 10, M = 40, CAP = 12, K = 120, MAX_TURN = 1.3;
+  const body = makeChain(N - 1, 140, 30);
+  const shapeHist = [];
+  const history = [], sparks = [];
+  const SPARK = ['255,214,247', '226,214,255', '205,222,255', '255,255,255'];
+  const copies = [];
+  let lastTip = null, prevHc = null, travelled = 0, copyTravel = 0;
+  let last = 0, time = 0, wob = 1, s = 0, sv = 0, omega = 1, vx = 0, px = null, lean = 0, leanV = 0, op = .72, glow = 0, nextBlink = 2;
+
+  function frame(now) {
+    const dt = last ? Math.min((now - last) / 1000, .04) : 0;
+    last = now; time += dt;
+    const scale = stage.clientWidth / 1280, r = devicePixelRatio || 1, k = scale * r, Z = zoom * U;
+
+    if (!talking) tilt += (targetTilt - tilt) * (1 - Math.exp(-dt / 1.2));
+    for (const t of tracks) t.setAttribute('transform', `translate(${CX} ${CY}) rotate(${tilt.toFixed(3)})`);
+    $('g7-tilt').textContent = `궤도 기울기 ${tilt.toFixed(0)}°`;
+
+    const before = angle;
+    if (arrival) {
+      const u = Math.min(1, (now - arrival.at) / arrival.ms);
+      angle = arrival.start + (3 * u * u - 2 * u * u * u) * arrival.distance + (u * u * u - 2 * u * u + u) * (arrival.ms / 1000) * SPEED * .6;
+      if (u === 1) { angle = HOME; arrival = null; bubble.classList.add('show'); }
+    } else if (!talking) {
+      cycT = (cycT + dt) % SOFT.dur;
+      angle = (angle + dt * SPEED * pushShape(cycT / SOFT.dur, SOFT) / cycMean) % TURN;
+    }
+    if (dt > 0) omega += (wrap(angle - before) / dt / SPEED - omega) * Math.min(1, dt * 10);
+
+    wob += ((talking ? .3 : 1) - wob) * Math.min(1, dt * 2);
+    const [ox, oy] = point(angle, tilt);
+    const x = ox + wob * (11 * Math.sin(time * .73) + 4 * Math.sin(time * 1.9 + 2));
+    const y = oy + wob * (8 * Math.sin(time * .95 + .4) + 4 * Math.sin(time * 2.6 + 1)) + 3 * Math.sin(time * 1.6);
+    const near = Math.sin(angle) >= 0;
+    if (px !== null && dt > 0) vx += ((x - px) / dt - vx) * Math.min(1, dt * 8);
+    px = x;
+
+    // how far into a "웅" it is: 0 between pushes, 1 at the peak (an under-damped spring, so stopping overshoots)
+    const want = Math.max(0, Math.min(1, (omega - .55) / .8));
+    sv += ((want - s) * 30 - sv * 5) * dt; s += sv * dt;
+    s = Math.max(-.35, Math.min(1.1, s));
+    const sc = Math.max(0, Math.min(1, s)), squash = Math.min(0, s), st = Math.min(1.6, sc * stretchGain);
+    shapeHist.push([time, Math.min(1, st)]);
+    while (shapeHist.length > 2 && time - shapeHist[1][0] > .4) shapeHist.shift();
+    // the stretch as it was `delay` seconds ago: the tail takes on a new shape a moment after the head
+    const stretchAgo = (delay) => {
+      const at = time - delay;
+      for (let i = shapeHist.length - 1; i > 0; i--) if (shapeHist[i - 1][0] <= at) {
+        const [t0, v0] = shapeHist[i - 1], [t1, v1] = shapeHist[i];
+        return v0 + (v1 - v0) * ((at - t0) / Math.max(1e-6, t1 - t0));
+      }
+      return shapeHist[0][1];
+    };
+
+    // the head stays facing the viewer, tipping into the direction of travel
+    const side = Math.max(-1, Math.min(1, vx / 220));
+    leanV += ((-side * (10 + 14 * sc) * DEG - lean) * 60 - leanV * 11) * dt; lean += leanV * dt;
+    const Th = [Math.sin(lean), Math.cos(lean)], A = [Th[1], -Th[0]];
+
+    const across = (1 - .05 * sc - .12 * st) * (1 - squash * .45);
+    const front = (1 + .1 * st) * (1 + squash * .3);
+    const faceLong = (1 + .2 * st) * (1 + squash * .35);
+    const R = R0 * Z;
+    const L = REST_LEN * Z * (1 + .1 * sc + 1.1 * st) * (1 + squash * .5);
+    const hc = [x + Th[0] * EYE_TO_CENTER * Z * faceLong, y + Th[1] * EYE_TO_CENTER * Z * faceLong];
+
+    // ---- the body's bend: a chain of joints. The base streams back against the travel; each joint
+    // follows the one before it a little later, with a gentle bow and a small swimming wave in a push ----
+    const swing = -side * maxSwing * DEG * (.3 + .7 * sc);
+    const bowDir = side === 0 ? 0 : -Math.sign(side);
+    stepChain(body, (j, prev) => {
+      const t = j / (N - 2);
+      const wave = waveGain * (.025 + .08 * sc) * Math.sin(time * 4.2 - j * .75) * t;
+      const bow = curlGain * bowDir * Math.abs(side) * (.02 + .045 * sc) * (.4 + t);
+      return j === 0 ? lean + swing + wave : prev + bow + wave * .5;
+    }, dt);
+
+    // half-width along the body (px), including the stretch arriving late toward the tail
+    const capT = Math.min(.45, RTIP * R * across / Math.max(1, L));
+    // the late-arriving stretch, read at five points down the body and joined by a smooth curve
+    // (reading it frame by frame would put tiny corners into the edge)
+    const lateStretch = [0, .25, .5, .75, 1].map(u => stretchAgo(.16 * u));
+    const widthAt = (t) => {
+      const m = Math.max(0, Math.min(1, cr(lateStretch, t)));
+      return R * across * ((1 - m) * restWidth(t) + m * longWidth(t, capT));
+    };
+    // the hem ripples a little: a small wave running down each edge, as a share of the width
+    const ripple = (t, sgn) => waveGain * (.02 + .045 * sc) * smooth(.3, 1, t) * Math.sin(time * 6.5 - t * 9 + sgn * 1.3);
+
+    // ---- the spine: walk from the head centre, turning by the joints' angles. The heading never jumps,
+    // the body never turns tighter than its own width (so the inner edge never folds or overlaps),
+    // and it never turns back on itself ----
+    const heads = [];
+    for (const a of body.a) { const ref = heads.length ? heads[heads.length - 1] : lean; heads.push(ref + wrap(a - ref)); }
+    const ds = L / K;
+    const bend = [], wide = [];
+    for (let i = 0; i <= K; i++) {
+      // the turn from the head's tilt to the body's angle is spread over the upper half of the body,
+      // so the neck never has to bend sharply and the whole body curves like a comma
+      const t = i / K, ease = smooth(0, .5, t);
+      bend.push(MAX_TURN * Math.tanh(ease * (cr(heads, t) - lean) / MAX_TURN));
+      wide.push(widthAt(i / K) * 1.15);
+    }
+    // how tightly the body may bend at each point is set by the widest part within about a head's
+    // radius, not just the width right there: a round end bent too tightly gets a corner. If any point
+    // would bend too tightly, the whole bend is scaled down together, so the curve stays smooth
+    const win = Math.max(1, Math.round(.8 * R * across / ds));
+    let worst = 0;
+    for (let i = 1; i <= K; i++) {
+      let w = .5;
+      for (let j = Math.max(0, i - win); j <= Math.min(K, i + win); j++) if (wide[j] > w) w = wide[j];
+      worst = Math.max(worst, Math.abs(bend[i] - bend[i - 1]) / ds * w);
+    }
+    const f = Math.min(1, .45 / Math.max(1e-6, worst));
+    const pos = [hc.slice()], psi = [lean];
+    for (let i = 1; i <= K; i++) {
+      const a = lean + f * bend[i], prev = psi[i - 1];
+      psi.push(a);
+      const p = pos[i - 1], mid = (a + prev) / 2;
+      pos.push([p[0] + Math.sin(mid) * ds, p[1] + Math.cos(mid) * ds]);
+    }
+    const spineAt = (t) => {
+      const f = t * K, i = Math.min(K - 1, Math.floor(f)), g = f - i;
+      return { p: [pos[i][0] + (pos[i + 1][0] - pos[i][0]) * g, pos[i][1] + (pos[i + 1][1] - pos[i][1]) * g], a: psi[i] + (psi[i + 1] - psi[i]) * g };
+    };
+
+    // ---- the outline, point by point: over the head, down one side, round the tail's tip, up the other side.
+    // Samples crowd toward the tip so its round end is drawn smoothly ----
+    const outline = [];
+    const Rf = R * front, w0 = widthAt(0);
+    outline.push([hc[0] - Th[0] * Rf, hc[1] - Th[1] * Rf]);
+    for (let q = 1; q < CAP; q++) { const a = q / CAP * Math.PI / 2; outline.push([hc[0] - Th[0] * Rf * Math.cos(a) - A[0] * w0 * Math.sin(a), hc[1] - Th[1] * Rf * Math.cos(a) - A[1] * w0 * Math.sin(a)]); }
+    const samples = [];
+    for (let j = 0; j < M; j++) {
+      const t = Math.sin(j / (M - 1) * Math.PI / 2), { p, a } = spineAt(t);
+      samples.push({ t, p, n: [Math.cos(a), -Math.sin(a)], w: widthAt(t) });
+    }
+    const sideAt = (sgn, sm) => {
+      const w = sm.w * (1 + ripple(sm.t, sgn));
+      return [sm.p[0] - sgn * sm.n[0] * w, sm.p[1] - sgn * sm.n[1] * w];
+    };
+    for (let j = 0; j < M - 1; j++) outline.push(sideAt(1, samples[j]));
+    const tipS = samples[M - 1], tip = tipS.p;
+    outline.push(tip.slice());
+    for (let j = M - 2; j >= 0; j--) outline.push(sideAt(-1, samples[j]));
+    for (let q = CAP - 1; q >= 1; q--) { const a = q / CAP * Math.PI / 2; outline.push([hc[0] - Th[0] * Rf * Math.cos(a) + A[0] * w0 * Math.sin(a), hc[1] - Th[1] * Rf * Math.cos(a) + A[1] * w0 * Math.sin(a)]); }
+
+    if (window.__probe) window.__probe(outline, { sc, st, R, L, tip, n: outline.length, CAP, M });
+
+    // ---- where things come out. 직전 자리: from the ghost's whole silhouette, left where it was.
+    // 꼬리: from the round end of the tail (a circle of the tip's radius just inside the tip) ----
+    const tipDir = [Math.sin(psi[K]), Math.cos(psi[K])], tipR = RTIP * R * across;
+    const capC = [tip[0] - tipDir[0] * tipR, tip[1] - tipDir[1] * tipR];
+    history.push({ t: time, outline: outline.map(p => p.slice()), hc: hc.slice(), capC, tipR, near });
+    while (history.length > 2 && time - history[1].t > 2.8) history.shift();
+    const movedTip = lastTip ? Math.hypot(tip[0] - lastTip[0], tip[1] - lastTip[1]) : 0;
+    const movedBody = prevHc ? Math.hypot(hc[0] - prevHc[0], hc[1] - prevHc[1]) : 0;
+
+    // afterimages from the tail: small copies of the ghost come out of the tail's round end, then stay
+    // where they were left, shrinking and fading
+    if (fx.ghost === 'tail') {
+      copyTravel += movedTip;
+      const S0 = .32, gap = Math.max(3 * Z, .55 * S0 * (Rf + L));
+      if (copyTravel >= gap) {
+        copyTravel = 0;
+        const nose = outline[0];
+        const pts = outline.map(([qx, qy]) => [capC[0] + (qx - nose[0]) * S0, capC[1] + (qy - nose[1]) * S0]);
+        const c = pts.reduce((acc, p2) => [acc[0] + p2[0] / pts.length, acc[1] + p2[1] / pts.length], [0, 0]);
+        copies.push({ pts, c, life: 0, max: .25 + .45 * ghostLen, near, a: .65 + .35 * sc });
+        if (copies.length > 40) copies.shift();
+      }
+    }
+
+    // fairy dust: glittering specks scatter as the ghost travels, drift apart, twinkle and fade.
+    // More of them in a push; none when the ghost holds still
+    if (fx.spark !== 'off' && dt > 0 && lastTip) {
+      const fromTail = fx.spark === 'tail';
+      travelled += (fromTail ? movedTip : movedBody * 1.6) * sparkGain * (.6 + .8 * sc);
+      const tv = [(tip[0] - lastTip[0]) / dt, (tip[1] - lastTip[1]) / dt];
+      let was = history[history.length - 1];
+      for (let q = history.length - 1; q >= 0; q--) if (time - history[q].t >= .08) { was = history[q]; break; }
+      while (travelled >= 3.2 * Z) {
+        travelled -= 3.2 * Z;
+        const dir = Math.random() * TURN;
+        let sx, sy, vx0, vy0;
+        if (fromTail) {
+          const at = Math.random() * TURN, rr = tipR * Math.sqrt(Math.random()), speed = (8 + 26 * Math.random()) * Z * 2;
+          sx = capC[0] + Math.cos(at) * rr; sy = capC[1] + Math.sin(at) * rr;
+          vx0 = tv[0] * .15 + Math.cos(dir) * speed + tipDir[0] * 20 * Z; vy0 = tv[1] * .15 + Math.sin(dir) * speed + tipDir[1] * 20 * Z;
+        } else {
+          // a random point inside the silhouette from a moment ago
+          const o = was.outline[Math.floor(Math.random() * was.outline.length)], f = Math.sqrt(Math.random()) * .95, speed = (4 + 14 * Math.random()) * Z * 2;
+          sx = was.hc[0] + (o[0] - was.hc[0]) * f; sy = was.hc[1] + (o[1] - was.hc[1]) * f;
+          vx0 = Math.cos(dir) * speed; vy0 = Math.sin(dir) * speed;
+        }
+        sparks.push({ x: sx, y: sy, vx: vx0, vy: vy0, life: 0, max: .45 + Math.random() * .7, size: (.5 + Math.random() * 1.1) * Z * 2.2,
+          star: Math.random() < .3, tw: 8 + Math.random() * 10, ph: Math.random() * TURN, hue: Math.floor(Math.random() * 4), near });
+      }
+      if (sparks.length > 260) sparks.splice(0, sparks.length - 260);
+    }
+    lastTip = tip.slice(); prevHc = hc.slice();
+
+    // ---- draw ----
+    const wave = (Math.sin(time * 1.3) + Math.sin(time * 2.1 + 1.3) * .6) / 1.6;
+    const still = talking && !arrival;
+    op += ((still ? .96 + wave * .02 : .74 + wave * .12) - op) * Math.min(1, dt * 3);
+    glow += ((still ? 1 : 0) - glow) * Math.min(1, dt * 3);
+    for (const c of [ctxB, ctxF]) { c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, cBack.width, cBack.height); }
+
+    // the comet trail: the shape swept over the last moment by the whole ghost (직전 자리) or by the tail's
+    // round end (꼬리), laid down as one solid shape. It starts at the ghost, so it never comes away from it
+    // however fast it goes; it narrows and fades toward the far end
+    const span = .6 * trailGain;
+    const recent = fx.comet === 'off' ? [] : history.filter(h => time - h.t <= span);
+    if (recent.length > 1) {
+      const fromTail = fx.comet === 'tail';
+      for (const c of [ctxTB, ctxTF]) { c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, trailB.width, trailB.height); }
+      const every = fromTail ? 1 : Math.max(1, Math.ceil(recent.length / 48));
+      for (let i = 0; i < recent.length; i += every) {
+        const h = recent[i], f = (time - h.t) / span, size = 1 - .72 * Math.pow(f, .85);
+        const c = h.near ? ctxTF : ctxTB;
+        c.fillStyle = mix('#DCD2FF', '#F6CBF3', Math.min(1, f * 1.3));
+        c.beginPath();
+        if (fromTail) c.arc(h.capC[0] * k, h.capC[1] * k, h.tipR * 1.1 * size * k, 0, TURN);
+        else curve(c, h.outline.map(([qx, qy]) => [h.hc[0] + (qx - h.hc[0]) * size, h.hc[1] + (qy - h.hc[1]) * size]), k);
+        c.fill();
+      }
+      // fade along the trail: strongest at the ghost, gone at the far end
+      const from = fromTail ? capC : hc, far = fromTail ? recent[0].capC : recent[0].hc;
+      if (Math.hypot(far[0] - from[0], far[1] - from[1]) > 1) for (const [c, cv] of [[ctxTB, trailB], [ctxTF, trailF]]) {
+        const g = c.createLinearGradient(from[0] * k, from[1] * k, far[0] * k, far[1] * k);
+        g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(.5, 'rgba(0,0,0,.6)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+        c.globalCompositeOperation = 'destination-in'; c.fillStyle = g; c.fillRect(0, 0, cv.width, cv.height);
+        c.globalCompositeOperation = 'source-over';
+      }
+      for (const [dst, src] of [[ctxB, trailB], [ctxF, trailF]]) {
+        dst.save();
+        dst.globalAlpha = op * (fromTail ? .8 : .62);
+        dst.filter = `blur(${(.7 * zoom * k).toFixed(2)}px)`;
+        dst.drawImage(src, 0, 0);
+        dst.restore();
+      }
+    }
+
+    // afterimages, 직전 자리: the ghost's silhouette as it was a moment ago, left where it was. Older copies
+    // are smaller and fainter; copies still close to the ghost are hidden, so they gather into it when it stops
+    const COPIES = 9;
+    for (let i = COPIES - 1; i >= 0 && fx.ghost === 'prev'; i--) {
+      const age = .12 + (i + 1) / COPIES * ghostLen;
+      let h = null;
+      for (let q = history.length - 1; q >= 0; q--) if (time - history[q].t >= age) { h = history[q]; break; }
+      if (!h) continue;
+      const f = (i + 1) / COPIES, size = 1 - .8 * f;
+      const dist = Math.hypot(h.hc[0] - hc[0], h.hc[1] - hc[1]);
+      const alpha = op * .34 * Math.pow(1 - f + .1, 1.3) * smooth(R * .5, R * 2.2, dist);
+      if (alpha < .01) continue;
+      const c = h.near ? ctxF : ctxB;
+      c.save();
+      c.globalAlpha = alpha;
+      c.fillStyle = i < COPIES / 2 ? '#D9D0FF' : '#F1D3F4';
+      c.shadowColor = 'rgba(233,228,255,.6)'; c.shadowBlur = 8 * size * zoom * k;
+      c.beginPath();
+      curve(c, h.outline.map(([qx, qy]) => [h.hc[0] + (qx - h.hc[0]) * size, h.hc[1] + (qy - h.hc[1]) * size]), k);
+      c.fill();
+      c.restore();
+    }
+    // afterimages, 꼬리: the small copies that came out of the tail
+    for (let i = copies.length - 1; i >= 0; i--) {
+      const cp = copies[i];
+      cp.life += dt;
+      const f = cp.life / cp.max;
+      if (f >= 1) { copies.splice(i, 1); continue; }
+      const g = Math.pow(1 - f, .8), drift = -6 * Z * cp.life;
+      const c = cp.near ? ctxF : ctxB;
+      c.save();
+      c.globalAlpha = op * cp.a * .45 * Math.pow(1 - f, 1.3);
+      c.fillStyle = f < .4 ? '#F6CBF3' : '#DCD2FF';
+      c.shadowColor = 'rgba(233,228,255,.5)'; c.shadowBlur = 4 * zoom * k;
+      c.beginPath();
+      curve(c, cp.pts.map(([qx, qy]) => [cp.c[0] + (qx - cp.c[0]) * g, cp.c[1] + (qy - cp.c[1]) * g + drift]), k);
+      c.fill();
+      c.restore();
+    }
+    for (const dst of [ctxB, ctxF]) {
+      // nothing of the afterimages shows through the ghost's own body
+      dst.save();
+      dst.globalCompositeOperation = 'destination-out';
+      dst.beginPath(); curve(dst, outline, k); dst.fill();
+      dst.restore();
+    }
+
+    // the whole ghost is drawn solid on its own layer, then laid down at the ghost's opacity with its glow
+    ctxO.setTransform(1, 0, 0, 1, 0, 0); ctxO.clearRect(0, 0, off.width, off.height);
+    const top = outline[0];
+    const grad = ctxO.createLinearGradient((top[0] - A[0] * R * .8) * k, (top[1] - A[1] * R * .8) * k, tip[0] * k, tip[1] * k);
+    grad.addColorStop(0, '#DCCBFF'); grad.addColorStop(.5, '#BFD1FF'); grad.addColorStop(1, '#FFBDF3');
+    ctxO.fillStyle = grad;
+    ctxO.beginPath(); curve(ctxO, outline, k); ctxO.fill();
+
+    if (time > nextBlink + .14) nextBlink = time + 2.5 + Math.random() * 3.5;
+    const blink = time > nextBlink ? .1 : 1;
+    const fp = (dx, dy) => [(x + A[0] * dx * Z * across + Th[0] * dy * Z * faceLong) * k, (y + A[1] * dx * Z * across + Th[1] * dy * Z * faceLong) * k];
+    ctxO.fillStyle = '#fff';
+    for (const dx of [-15.13, 15.13]) {
+      const [X, Y] = fp(dx, 0);
+      ctxO.beginPath(); ctxO.ellipse(X, Y, 3.96 * Z * across * k, 4.68 * Z * faceLong * blink * k, -lean, 0, TURN); ctxO.fill();
+    }
+    ctxO.strokeStyle = '#fff'; ctxO.lineWidth = Math.max(1, .6 * Z * k); ctxO.lineCap = 'round';
+    const [m1x, m1y] = fp(-6.85, 14.05), [mcx, mcy] = fp(0, 21.3), [m2x, m2y] = fp(6.85, 14.05);
+    ctxO.beginPath(); ctxO.moveTo(m1x, m1y); ctxO.quadraticCurveTo(mcx, mcy, m2x, m2y); ctxO.stroke();
+
+    const c = near ? ctxF : ctxB;
+    c.save();
+    c.globalAlpha = op;
+    c.shadowColor = `rgba(233,228,255,${(.5 + wave * .12 + glow * .3).toFixed(2)})`;
+    c.shadowBlur = (7 + wave * 2 + glow * 7) * zoom * k;
+    c.shadowOffsetY = 2.3 * zoom * k;
+    c.drawImage(off, 0, 0);
+    c.restore();
+
+    // fairy dust, drawn over everything on its layer: soft glowing specks, some with a four-pointed glint
+    for (let i = sparks.length - 1; i >= 0; i--) {
+      const p = sparks[i];
+      p.life += dt;
+      const f = p.life / p.max;
+      if (f >= 1) { sparks.splice(i, 1); continue; }
+      const damp = Math.exp(-dt * 2.2);
+      p.vx *= damp; p.vy = p.vy * damp - 8 * Z * dt;
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      const twinkle = .55 + .45 * Math.sin(p.life * p.tw + p.ph);
+      const a = op * Math.pow(1 - f, 1.1) * Math.min(1, p.life / .06) * twinkle;
+      if (a < .02) continue;
+      const sc2 = p.near ? ctxF : ctxB, X = p.x * k, Y = p.y * k, rad = p.size * (1 - .5 * f) * k;
+      sc2.save();
+      sc2.globalCompositeOperation = 'lighter';
+      const g = sc2.createRadialGradient(X, Y, 0, X, Y, rad * 3);
+      g.addColorStop(0, `rgba(${SPARK[p.hue]},${a.toFixed(3)})`);
+      g.addColorStop(.35, `rgba(${SPARK[p.hue]},${(a * .45).toFixed(3)})`);
+      g.addColorStop(1, `rgba(${SPARK[p.hue]},0)`);
+      sc2.fillStyle = g; sc2.beginPath(); sc2.arc(X, Y, rad * 3, 0, TURN); sc2.fill();
+      if (p.star) {
+        const arm = rad * 3.2 * twinkle;
+        sc2.strokeStyle = `rgba(255,255,255,${(a * .9).toFixed(3)})`; sc2.lineWidth = Math.max(.6, rad * .35); sc2.lineCap = 'round';
+        sc2.beginPath(); sc2.moveTo(X - arm, Y); sc2.lineTo(X + arm, Y); sc2.moveTo(X, Y - arm); sc2.lineTo(X, Y + arm); sc2.stroke();
+      }
+      sc2.restore();
+    }
+
+    const [bx, by] = point(HOME, tilt);
+    bubble.style.left = bx * scale + 'px';
+    bubble.style.top = (by - (R0 - EYE_TO_CENTER) * Z - 12) * scale + 'px';
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>

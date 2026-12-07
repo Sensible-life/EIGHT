@@ -1,10 +1,10 @@
 import { $, numbers } from './dom.js';
 import { TEXT } from './messages.js';
-import { createOrbit } from './orbit.js';
+import { createCharacter } from './character.js';
 export function createGuide({ getWords, onProposal, onEnabled }) {
   let enabled = true,
     speaking = false;
-  const orbit = createOrbit({
+  const character = createCharacter({
     onSettled: () => $('guide').classList.toggle('show', speaking),
   });
   const setHold = (p) => {
@@ -39,8 +39,8 @@ export function createGuide({ getWords, onProposal, onEnabled }) {
     const show = ask || !!say;
     speaking = show;
     if (!show) $('guide').classList.remove('show');
-    orbit.setEnabled(enabled);
-    orbit.setTalking(show);
+    character.setEnabled(enabled);
+    character.setTalking(show);
     if (show) {
       $('bubble').classList.toggle('ask', ask);
       if (say) $('bubble-text').textContent = say;
@@ -84,5 +84,5 @@ export function createGuide({ getWords, onProposal, onEnabled }) {
   }
   new ResizeObserver(shapeBubble).observe($('bubble'));
 
-  return { setHold, showGuide };
+  return { setHold, showGuide, setShares: character.setShares, setEffects: character.setEffects };
 }

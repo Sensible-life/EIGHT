@@ -86,7 +86,8 @@ class ManualInterventionRelayTests(unittest.TestCase):
         self.assertEqual(response.content, original.read_bytes())
         self.assertEqual(self.client.get("/static/display/not-an-asset.svg").status_code, 404)
 
-    def test_display_uses_a_body_only_character_and_a_separate_eight_orbit(self):
+    def test_display_draws_the_character_on_canvases_behind_and_in_front_of_the_eight(self):
+        # the earlier body and orbit pictures are still served; the page now draws the character itself
         body = self.client.get("/static/display/character-body.svg")
         orbit = self.client.get("/static/display/eight-orbit.svg")
         self.assertEqual(body.status_code, 200)
@@ -97,22 +98,23 @@ class ManualInterventionRelayTests(unittest.TestCase):
         orbit_svg = ElementTree.fromstring(orbit.content)
         self.assertEqual(orbit_svg.get("viewBox"), "0 0 983 112")
         page = self.client.get(f"/display/{ROOM}").text
-        self.assertIn('id="orbit-back"', page)
-        self.assertIn('id="orbit-front"', page)
-        self.assertIn('id="character"', page)
-        self.assertRegex(page, r"/static/display/[a-f0-9]{12}/character-body\.svg")
+        self.assertIn('id="character-back"', page)
+        self.assertIn('id="character-front"', page)
+        self.assertLess(page.index('id="character-back"'), page.index('aria-label="Figure eight"'))
+        self.assertLess(page.index('aria-label="Figure eight"'), page.index('id="character-front"'))
+        self.assertNotIn('id="orbit-back"', page)
 
     def test_display_revision_keeps_styles_assets_and_relative_imports_together(self):
         for revision in ("0123456789ab", "abcdef012345"):
             with patch("app.display.pages.display_revision", return_value=revision):
                 response = self.client.get(f"/display/{ROOM}")
             self.assertEqual(response.headers["cache-control"], "no-cache")
-            for asset in ("main.js", "guide.js", "orbit.js", "display.css", "eight-orbit.svg"):
-                if asset in ("main.js", "display.css", "eight-orbit.svg"):
+            for asset in ("main.js", "guide.js", "character.js", "display.css"):
+                if asset in ("main.js", "display.css"):
                     self.assertIn(f"/static/display/{revision}/{asset}", response.text)
                 result = self.client.get(f"/static/display/{revision}/{asset}")
                 self.assertEqual(result.status_code, 200)
                 self.assertEqual(result.headers["cache-control"], "no-cache")
         self.assertIn("./guide.js", self.client.get("/static/display/main.js").text)
-        self.assertIn("./orbit.js", self.client.get("/static/display/guide.js").text)
+        self.assertIn("./character.js", self.client.get("/static/display/guide.js").text)
         self.assertEqual(self.client.get("/static/display/not-a-revision/main.js").status_code, 404)

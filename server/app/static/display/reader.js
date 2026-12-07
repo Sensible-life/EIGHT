@@ -1,7 +1,8 @@
 import { $, fill, pct } from './dom.js';
 import { ROOM_RE } from './session.js';
 import { createWebcamRecorder } from './recording.js';
-export async function startReader({ session, state, notice, answer, setHold, inspector }) {
+import { drawSkeleton } from './skeleton.js';
+export async function startReader({ session, state, notice, answer, setHold, inspector, panelCamera }) {
   const { isDemo, joined, room, wsBase } = session;
   const lib = await import('/static/tracking.js'),
     { DisplayTracker, webPoseEvent, SKELETON_EDGES } = lib;
@@ -148,6 +149,8 @@ export async function startReader({ session, state, notice, answer, setHold, ins
       fpsAt = event.tMs;
     }
     if (state.debugOpen) drawDebug(frame);
+    if (panelCamera?.visible())
+      panelCamera.draw({ frame, video: isDemo ? null : video, mirrored: camera, edges: SKELETON_EDGES });
   };
   if (isDemo) {
     dance();
@@ -318,20 +321,7 @@ export async function startReader({ session, state, notice, answer, setHold, ins
       g.fillStyle = '#120f22';
       g.fillRect(0, 0, w, h);
     }
-    if (f.pose) {
-      g.lineWidth = Math.max(3, overlay.width / 160);
-      g.lineCap = 'round';
-      for (const [a, b] of SKELETON_EDGES) {
-        const p = f.pose.lm[a],
-          q = f.pose.lm[b];
-        if (!p || !q) continue;
-        g.strokeStyle = p[2] < 0.5 || q[2] < 0.5 ? '#b7a6f040' : '#b7a6f0';
-        g.beginPath();
-        g.moveTo(p[0] * overlay.width, p[1] * overlay.height);
-        g.lineTo(q[0] * overlay.width, q[1] * overlay.height);
-        g.stroke();
-      }
-    }
+    if (f.pose) drawSkeleton(g, f.pose.lm, overlay.width, overlay.height, SKELETON_EDGES);
     const now = performance.now();
     if (now - rowsAt < 250) return; // the skeleton every frame, the numbers 4 times a second (rebuilding rows every frame costs layout)
     rowsAt = now;

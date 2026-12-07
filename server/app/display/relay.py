@@ -13,6 +13,7 @@ from .observations import publish_observation
 from .interventions import handle_intervention_message
 from .preview import handle_preview_message
 from .diagnostics import handle_debug_message, request_debug
+from .music import handle_music_message, send_music, clear_music
 from .layer_alignment import handle_layer_alignment
 from .decision_context import handle_context
 from .study import handle_study_message, snapshot as study_snapshot, active as study_active, clear_proposal as clear_study_proposal
@@ -58,6 +59,7 @@ async def relay(ws: WebSocket, room: str, role: str):
             state.pop("timeline_repetition", None)
             state.pop("layer_alignment", None)
             state.pop('decision_context', None)
+            await clear_music(state)  # the new connection sends its own song
             await asyncio.gather(stale.close(code=1000), return_exceptions=True)
         # A demo page (?demo=1: its scripted dancer, read like a webcam) asks sooner, so its whole loop shows within a minute.
         state["demo"] = ws.query_params.get("demo") == "1" or room == DEMO_ROOM
@@ -97,6 +99,7 @@ async def relay(ws: WebSocket, room: str, role: str):
         manual = state.get("manual_intervention")
         if manual:
             await ws.send_text(json.dumps(manual.packet(time.monotonic())))
+        await send_music(ws, state)
     if state.get('study'):
         await ws.send_text(json.dumps(study_snapshot(state)))
     if role == 'view' and state.get('last_decision'):
@@ -122,6 +125,8 @@ async def relay(ws: WebSocket, room: str, role: str):
                 if await handle_preview_message(ws, state, role, data):
                     continue
                 if await handle_debug_message(ws, state, role, data):
+                    continue
+                if await handle_music_message(ws, state, role, data):
                     continue
                 if await handle_study_message(state, role, data):
                     continue
@@ -218,6 +223,7 @@ async def relay(ws: WebSocket, room: str, role: str):
         if state["publisher"] is None and state["camera"] is None and not state["viewers"]:
             rooms.pop(room, None)
         if current_publisher:
+            await clear_music(state)
             if state.get('study'):
                 clear_study_proposal(state, 'phone_disconnected')
                 state['study']['status'] = 'Phone disconnected — waiting for a live session.'

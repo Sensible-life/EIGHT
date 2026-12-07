@@ -26,6 +26,7 @@ import { crossedLoop } from '../audio/composition';
 import { initialMix, layerGain, Mix } from '../audio/mix';
 import { musicMovement } from '../analysis/musicMovement';
 import { playbackDebug } from '../analysis/debugPlayback';
+import { musicState } from '../projection/musicLink';
 import type { PracticeEvent, MovementSample } from '../analysis/practiceEvents';
 import { accumulateSound, cloneLayerSound, mixEvent, type MixEvent } from '../audio/mixHistory';
 import { addRecordedSamples } from '../analysis/recordedUsage';
@@ -608,6 +609,7 @@ export default function PlayerScreen({
               loop={loopRange}
               fourCounts={fourCounts}
               getDebug={() => playbackDebug(job.id, latest.current, analysis, player.current?.position ?? pos)}
+              getMusic={() => loadedPlayer ? musicState({ song: job.id, title: name, playing: loadedPlayer.playing, position: loadedPlayer.position, duration, master, mix }) : null}
               saveRevision={saveRevision}
               missionTitle={missionTitle}
               server={server}

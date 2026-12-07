@@ -29,3 +29,6 @@ credentials.json
 # Local demo and separated audio data
 /test-audio/
 /app/assets/audio/get-lucky-*.mp3
+
+# brainstorming companion (local only)
+.superpowers/
