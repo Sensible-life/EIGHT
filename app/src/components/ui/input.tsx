@@ -1,6 +1,6 @@
 import { TextInput as NativeTextInput, type TextInputProps } from 'react-native';
-import { fonts } from './text';
+import { C } from '../../theme';
 
 export function TextInput({ style, ...props }: TextInputProps) {
-  return <NativeTextInput {...props} style={[{ fontFamily: fonts.medium }, style]} />;
+  return <NativeTextInput {...props} style={[{ fontFamily: 'Manrope-Regular', fontSize: 14, color: C.text, minHeight: 48 }, style]} />;
 }

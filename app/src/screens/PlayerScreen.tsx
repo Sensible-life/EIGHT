@@ -1,3 +1,6 @@
+import { ScreenState } from '../components/shared/ScreenState';
+import { prepareLayerRhythm } from '../analysis/layerAlignment';
+import { decisionMusic } from '../analysis/decisionContext';
 import type { PracticeRestore } from '../features/session/takeReview';
 import { useLibrary } from '../state/LibraryProvider';
 import { WatchTakePreview, type TakePreviewHandle } from '../features/watch/WatchTakePreview';
@@ -17,7 +20,7 @@ import { Icon } from '../components/ui/icon';
 import { displayMessage } from '../ui/displayMessage';
 import { useKeepAwake } from 'expo-keep-awake';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Pressable, ScrollView, View } from 'react-native';
+import { AppState, Pressable, ScrollView, View } from 'react-native';
 import { Analysis, api, Job, lastIndexAtOrBefore } from '../api';
 import { crossedLoop } from '../audio/composition';
 import { initialMix, layerGain, Mix } from '../audio/mix';
@@ -74,7 +77,7 @@ export default function PlayerScreen({
   onSaveVideo,
   onRemoveVideo,
 }: Props) {
-  const { data: library } = useLibrary();
+  const { data: library, updateExtras } = useLibrary();
   const [dismissedReview, setDismissedReview] = useState('');
   const [watchPreview, setWatchPreview] = useState<{ id: string; playing: boolean; position: number; restore: PracticeRestore } | null>(null);
   const previewHandle = useRef<TakePreviewHandle>(null);
@@ -129,6 +132,20 @@ export default function PlayerScreen({
   }, []);
   const [loadedPlayer, setLoadedPlayer] = useState<StemPlayer | null>(null);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
+  useEffect(() => {
+    if (!analysis) return;
+    const music = decisionMusic(projectId, analysis);
+    if (music) updateExtras(e => JSON.stringify(e.decisionMusic?.find(m=>m.projectId===projectId))===JSON.stringify(music) ? e :
+      {...e, decisionMusic:[...(e.decisionMusic??[]).filter(m=>m.projectId!==projectId), music]});
+  }, [analysis, projectId, updateExtras]);
+  useEffect(() => {
+    if (!analysis?.layerRhythm) return;
+    const sourceKey = prepareLayerRhythm(analysis).key;
+    updateExtras(e => e.layerRhythms?.some(r => r.projectId === projectId && r.sourceKey === sourceKey) ? e : {
+      ...e, layerRhythms:[...(e.layerRhythms ?? []).filter(r => r.projectId !== projectId),
+        {projectId, sourceKey, features:analysis.layerRhythm!, beats:analysis.beats, envelope:analysis.envelope ? {rate:analysis.envelope.rate, stems:analysis.envelope.stems} : undefined}],
+    });
+  }, [analysis, projectId, updateExtras]);
   const fourCounts = useMemo(() => fourCountWindows(analysis?.beats ?? []), [analysis]);
   const [loading, setLoading] = useState('Loading layers');
   const [error, setError] = useState<string | null>(null);
@@ -262,9 +279,15 @@ export default function PlayerScreen({
               Array.isArray(result.beats) &&
               Array.isArray(result.eights) &&
               Array.isArray(result.sections)
-            )
+            ) {
               setAnalysis(result);
-            else if (alive) setAnalysisNotice('The layer mixer works without beat data.');
+              if (!result.layerRhythm) {
+                setAnalysisNotice('Analyzing instrument rhythms in the background…');
+                void api.layerRhythm(server, job.id).then(layerRhythm => {
+                  if (alive) { setAnalysis({...result, layerRhythm}); setAnalysisNotice(''); }
+                }).catch(() => { if (alive) setAnalysisNotice('Instrument rhythm analysis is unavailable. Saved movement data is kept for a later retry.'); });
+              }
+            } else if (alive) setAnalysisNotice('The layer mixer works without beat data.');
           } catch {
             if (alive) setAnalysisNotice('Could not load beat data. The mixer is still available.');
           }
@@ -555,30 +578,14 @@ export default function PlayerScreen({
     setSuggestion(null);
   };
   const name = job.name.replace(/\.[^.]+$/, '');
-  if (error || loading)
-    return (
-      <View style={s.center}>
-        <Text style={s.eyebrow}>CHOREOLAYER / SESSION</Text>
-        {error ? (
-          <>
-            <Text style={s.errorTitle}>Could not open layers</Text>
-            <Text style={s.error}>{error}</Text>
-            <Pressable accessibilityRole="button" onPress={retry} style={s.primary}>
-              <Text style={s.primaryText}>Try again</Text>
-            </Pressable>
-          </>
-        ) : (
-          <>
-            <ActivityIndicator color={C.accent} size="large" />
-            <Text style={s.loadText}>{loading}</Text>
-            <Text style={s.small}>Layers play together once loaded.</Text>
-          </>
-        )}
-        <Pressable accessibilityRole="button" onPress={onBack} style={s.backButton}>
-          <Text style={s.sub}>‹ Back to home</Text>
-        </Pressable>
-      </View>
-    );
+  if (error || loading) return <ScreenState
+    loading={!error}
+    icon="alert-circle-outline"
+    title={error ? 'Could not open layers' : 'Preparing your music'}
+    detail={error || loading}
+    action={error ? {title:'Try again', onPress:retry} : undefined}
+    back={{title:'Back', onPress:onBack}}
+  />;
   return (
     <View style={[s.root,{backgroundColor:'#FFF'}]}>
       <ScrollView style={{flex:1,flexBasis:0,minHeight:0}} contentContainerStyle={[s.content,{paddingHorizontal:32*scale}]} showsVerticalScrollIndicator={false}>
@@ -737,15 +744,23 @@ export default function PlayerScreen({
                     else void openReview(id);
                   }
                 }}
-                onTransport={(action) => {
+                onTransport={async (action, value) => {
                   if (reviewActive.current || transportLock.current || capturePhase === 'starting' || capturePhase === 'stopping') return;
                   if (action === 'loopA' && !recordingVideo) { setWatchLoopA(player.current?.position ?? pos); return; }
-                  if (action === 'back' || action === 'forward') {
+                  if (action === 'seek' || action === 'back' || action === 'forward') {
                     if (recordingVideo) return;
-                    void seek(Math.max(0,Math.min(duration,(player.current?.position ?? pos)+(action === 'back' ? -5 : 5)))); return;
+                    const target = action === 'seek' ? value : (player.current?.position ?? pos)+(action === 'back' ? -5 : 5);
+                    if (target !== undefined && Number.isFinite(target)) await seek(Math.max(0, Math.min(duration, target)));
+                    return;
                   }
-                  void perform(async p => {
-                    if (action === 'rate' && !recordingVideo) { const rates = [.5,.75,1,1.25,1.5]; const next = rates[(rates.indexOf(p.playbackRate)+1)%rates.length]; await p.setPlaybackRate(next); setPlaybackRate(p.playbackRate); }
+                  await perform(async p => {
+                    if ((action === 'rate' || action === 'setRate') && !recordingVideo) {
+                      const rates = [.5,.75,1,1.25,1.5];
+                      const next = action === 'setRate' ? value : rates[(rates.indexOf(p.playbackRate)+1)%rates.length];
+                      if (next !== undefined && Number.isFinite(next) && next >= .5 && next <= 1.5) {
+                        await p.setPlaybackRate(next); setPlaybackRate(p.playbackRate);
+                      }
+                    }
                     if (action === 'play' && !p.playing) await playMusic(p);
                     if (action === 'pause' && p.playing) { if (capturePhase === 'recording') requestRecord(); await p.pause(); }
                     if (action === 'clearLoop' && !recordingVideo) { await p.setLoop(null); setLoopRange(null); setWatchLoopA(null); logPractice('loop',{value:'clear'}); }

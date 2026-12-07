@@ -17,6 +17,8 @@ export function createGuide({ getWords, onProposal, onEnabled }) {
       proposal = agent?.proposal,
       ask = proposal?.kind === 'help';
     onProposal(proposal);
+    $('guide-detail').textContent = proposal?.detail ?? '';
+    $('guide-detail').classList.toggle('hidden', !proposal?.detail || !!ask);
     if (agent) {
       enabled = agent.state !== 'paused';
       onEnabled(enabled);

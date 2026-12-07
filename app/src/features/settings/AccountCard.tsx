@@ -25,7 +25,7 @@ export default function AccountCard({ embedded = false }: { embedded?: boolean }
     }
   };
   return (
-    <Card style={embedded ? { padding: 0, borderRadius: 0 } : undefined}>
+    <Card style={embedded ? { padding: 0, borderRadius: 0, borderWidth: 0, backgroundColor: 'transparent' } : undefined}>
       {!embedded && <Text style={ui.h3}>Account and sync</Text>}
       <Text style={ui.body}>Use your server account to access records across devices.</Text>
       {!service.account ? (

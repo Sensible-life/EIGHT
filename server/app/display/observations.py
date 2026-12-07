@@ -5,8 +5,10 @@ import json
 import math
 import time
 from ..display_agent import Observation
+from ..personalization.routes import selected_profile
 from .diagnostics import publish_debug
 from .eligibility import evaluate, parse_attempts
+from .study import observe_study
 from .protocol import (
     is_fraction,
     parse_body,
@@ -86,6 +88,9 @@ async def publish_observation(ws, state: dict, data: dict) -> bool:
     ):
         windows = []
     packet = {"cells": cells, "active": active, "calibrated": data.get("calibrated") is True}
+    historical_profile = selected_profile(state)
+    if 'debug_persona' in state:
+        packet['historySource'] = {'synthetic': bool(historical_profile), 'profileId': historical_profile['id'] if historical_profile else None}
     if "timelineUsage" in context:
         value = context.get("timelineUsage")
         parsed = None
@@ -132,8 +137,8 @@ async def publish_observation(ws, state: dict, data: dict) -> bool:
     repeat_evidence = summarize_repetition(repetition)
     if repeat_evidence is not None:
         packet["repetitionSummary"] = repeat_evidence
+    attempts = parse_attempts(context.get("interventionAttempts"))
     if "interventionAttempts" in context:
-        attempts = parse_attempts(context.get("interventionAttempts"))
         packet["interventionEligibility"] = evaluate(state.setdefault("eligibility_debug", {}), attempts=attempts,
             recording=recording or bool(cam and cam.get("recording")), camera_fresh=bool(cam and active),
             movement=movement, now=now, wall_ms=phone_clock(context), timeline_repetition=state.get("timeline_repetition"))
@@ -161,7 +166,7 @@ async def publish_observation(ws, state: dict, data: dict) -> bool:
             loop_end=loop["end"] if loop else None,
             save_revision=rev,
             playing=context.get("playing") if type(context.get("playing")) is bool else None,
-            project_usage=parse_usage_history(context.get("projectUsage")),
+            project_usage=((packet.get('timelineUsage') or {}).get('shares') if historical_profile else None) or parse_usage_history(context.get("projectUsage")),
             overall_usage=parse_usage_history(context.get("overallUsage")),
             webcam=webcam,
             explored=tuple(explored),
@@ -170,11 +175,15 @@ async def publish_observation(ws, state: dict, data: dict) -> bool:
             parts=packet.get("parts"),
             space=packet.get("space"),
             repetition=repeat_evidence,
+            historical_profile=historical_profile,
         ),
         now,
     )
     if body is not None:
         packet["agent"] = agent
+    await observe_study(state, packet, context, attempts,
+                        recording or bool(cam and cam.get('recording')) or bool(state.get('take')),
+                        now, phone_clock(context), camera_fresh=bool(cam and active))
     previous_agent = json.loads(state["last"]).get("agent") if state["last"] else None
     state["last"] = json.dumps(packet, allow_nan=False)
     # Send compact observed movement to the phone at most once per second. It is

@@ -1,10 +1,11 @@
 import { Text } from '../../components/ui/text';
 import { router } from 'expo-router';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { startWatchPolling } from '../../audio/watchPolling';
 import { Pressable, View } from 'react-native';
 import WatchNative from '../../../modules/watch-haptics';
 import {
-  isWatchTransportAction,
+  isWatchTransportCommand,
   isWatchReviewCommand,
   type WatchCaptureState,
   type WatchReviewAction,
@@ -47,9 +48,10 @@ export default function WatchMixerCard({
   recording: boolean;
   onRecord: () => void;
   transport: WatchTransportState;
-  onTransport: (action: WatchTransportAction) => void;
+  onTransport: (action: WatchTransportAction, value?: number) => void | Promise<void>;
 }) {
   const { connected, status: connectionStatus, reportWatchError } = useDevice();
+  const [linkTiming, setLinkTiming] = useState<{ roundTripMs: number; processingMs: number } | null>(null);
   const session = useRef(''),
     currentMix = useRef(mix),
     currentMaster = useRef(master),
@@ -91,11 +93,10 @@ export default function WatchMixerCard({
   useEffect(() => {
     if (!connected || !WatchNative) return;
     session.current = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    let cancelled = false,
-      pending = false;
+    let cancelled = false;
     const poll = async () => {
-      if (pending || cancelled) return;
-      pending = true;
+      if (cancelled) return false;
+      const sentAt = performance.now();
       try {
         const layers = Object.entries(currentMix.current).map(
           ([stem, layer]) => ({
@@ -110,7 +111,7 @@ export default function WatchMixerCard({
           await WatchNative!.mixer(
             JSON.stringify({
               session: session.current,
-              controlsVersion: 4,
+              controlsVersion: WatchNative!.commandWakeSupported ? 6 : 5,
               capture: reviewRef.current.capture,
               transport: transportRef.current.transport,
               masterPercent: Math.round(currentMaster.current * 100),
@@ -121,6 +122,7 @@ export default function WatchMixerCard({
             }),
           ),
         );
+        const receivedAt = performance.now();
         if (!cancelled && Array.isArray(result.commands)) {
           const commands = result.commands.filter((command: unknown) =>
             isWatchMixerCommand(command, session.current),
@@ -146,11 +148,9 @@ export default function WatchMixerCard({
               )
             )
               reviewRef.current.onReview(command.takeId, command.reviewAction);
-            if (
-              command?.session === session.current &&
-              isWatchTransportAction(command.transportAction)
-            )
-              transportRef.current.onTransport(command.transportAction);
+            if (cancelled) break;
+            if (isWatchTransportCommand(command, session.current))
+              await transportRef.current.onTransport(command.transportAction, command.value);
           }
           for (const command of result.commands)
             if (
@@ -160,18 +160,24 @@ export default function WatchMixerCard({
               currentRecording.current.recordAvailable
             )
               currentRecording.current.onRecord();
+          if (!cancelled && result.commands.length) {
+            setLinkTiming({ roundTripMs: Math.round(receivedAt - sentAt), processingMs: Math.round(performance.now() - receivedAt) });
+            return true;
+          }
         }
       } catch (error) {
         if (!cancelled) reportWatchError(error);
-      } finally {
-        pending = false;
       }
+      return false;
     };
-    void poll();
-    const timer = setInterval(() => void poll(), 500);
+    const polling = startWatchPolling(poll);
+    const subscription = WatchNative.commandWakeSupported ? WatchNative.addListener?.('onCommandsReady', event => {
+      if (event.session === session.current) polling.wake();
+    }) : undefined;
     return () => {
       cancelled = true;
-      clearInterval(timer);
+      subscription?.remove();
+      polling.stop();
     };
   }, [connected, reportWatchError]);
   return (
@@ -185,6 +191,7 @@ export default function WatchMixerCard({
       }}
     >
       <Text style={ui.h3}>Control layers from watch</Text>
+      {connected && linkTiming && <Text style={ui.small}>Last command · round trip {linkTiming.roundTripMs} ms · phone processing {linkTiming.processingMs} ms</Text>}
       <Text style={ui.body}>
         {WatchNative
           ? connected

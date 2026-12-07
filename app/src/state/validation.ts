@@ -1,4 +1,5 @@
 import type { Library } from './model';
+import { validDecisionFeedback, validDecisionMusic } from '../analysis/decisionContext';
 import { defaultExtras } from './extras';
 import { analyzeTrace, parseTrace } from '../motion/analyze';
 import { SEGMENT_NAMES, LEVELS } from '../tracking/segments';
@@ -43,6 +44,8 @@ export function validateLibrary(raw: string, fallback: Library): Library {
   requireValid(new Set(x.sessions.map((s: any) => s.id)).size === x.sessions.length && list(x.joinedWeeks, text));
   requireValid(x.extras === undefined || object(x.extras));
   const e = { ...defaultExtras(), ...x.extras, watch: { ...defaultExtras().watch, ...x.extras?.watch } };
+  requireValid(e.decisionFeedback === undefined || (list(e.decisionFeedback, validDecisionFeedback, 500) && new Set(e.decisionFeedback.map((f:any)=>f.id)).size===e.decisionFeedback.length));
+  requireValid(e.decisionMusic === undefined || (list(e.decisionMusic, (m:any)=>validDecisionMusic(m) && ids.has(m.projectId), 1000) && new Set(e.decisionMusic.map((m:any)=>m.projectId)).size===e.decisionMusic.length));
   requireValid(['bass','kick','both'].includes(e.watch.source) && num(e.watch.threshold, 1) && Number.isFinite(e.watch.offset) && Math.abs(e.watch.offset) <= 300);
   requireValid([1,3,5].includes(e.missionGoal) && list(e.badges, text) && list(e.exploreLiked, text) && list(e.exploreSaved, text));
   requireValid(list(e.posts, p => object(p) && text(p.id) && text(p.author) && text(p.text) && typeof p.sample === 'boolean' && num(p.likes) && typeof p.liked === 'boolean' && list(p.comments, text) && (p.hidden === undefined || typeof p.hidden === 'boolean')));
@@ -69,6 +72,16 @@ export function validateLibrary(raw: string, fallback: Library): Library {
     && (m.recordedAt === undefined || num(m.recordedAt)) && (m.strip === undefined || filmstrip(m.strip))
     && (m.mix === undefined || record(m.mix, layer => object(layer) && num(layer.volume, 1.5) && typeof layer.muted === 'boolean' && typeof layer.solo === 'boolean')), 1000));
   requireValid(new Set(e.motifs.map((m: any) => m.id)).size === e.motifs.length);
+  requireValid(e.layerRhythms === undefined || list(e.layerRhythms, (r: any) => object(r) && ids.has(r.projectId)
+    && text(r.sourceKey) && object(r.features) && r.features.version === 1 && r.features.method === 'spectral_flux_onsets'
+    && object(r.features.stems) && Object.keys(r.features.stems).length <= 32
+    && Object.entries(r.features.stems).every(([stem, events]) => /^[a-zA-Z0-9_-]{1,64}$/.test(stem)
+      && list(events, (v: any) => object(v) && num(v.t,86400) && num(v.strength,1), 50000))
+    && (r.envelope === undefined || (object(r.envelope) && num(r.envelope.rate,100) && r.envelope.rate > 0
+      && object(r.envelope.stems) && Object.keys(r.envelope.stems).length <= 32
+      && Object.entries(r.envelope.stems).every(([stem, values]) => /^[a-zA-Z0-9_-]{1,64}$/.test(stem) && list(values, (v: any) => num(v,1), 100000))))
+    && list(r.beats, (b: any) => object(b) && num(b.t,86400) && num(b.count,8) && b.count >= 1, 100000), 1000));
+  requireValid(e.layerRhythms === undefined || new Set(e.layerRhythms.map((r: any) => r.projectId)).size === e.layerRhythms.length);
   const motifMap = new Map<string, any>(e.motifs.map((m: any) => [m.id, m]));
   requireValid(list(e.compositions, c => object(c) && text(c.id) && ids.has(c.projectId) && text(c.name) && num(c.createdAt) && list(c.motifIds, id => text(id) && motifMap.get(id)?.projectId === c.projectId, 100) && c.motifIds.length > 0, 1000));
   requireValid(new Set(e.compositions.map((c: any) => c.id)).size === e.compositions.length);

@@ -1,3 +1,5 @@
+import { layerAlignmentReport } from '../analysis/layerPresentation';
+import { useLayerAnalyses } from '../analysis/LayerAnalysisProvider';
 import { useMemo, useState } from 'react';
 import { ScrollView, useWindowDimensions } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -12,6 +14,7 @@ import { MovementBars } from '../features/analysis/MovementBars';
 
 export default function AnalysisScreen() {
   const { data } = useLibrary();
+  const layerAnalyses = useLayerAnalyses();
   const { project: projectParam } = useLocalSearchParams<{ project?: string }>();
   const project = data.projects.find((item) => item.id === projectParam);
   const scope = project?.id ?? null;
@@ -23,8 +26,13 @@ export default function AnalysisScreen() {
     const latest = (data.extras?.motions ?? [])
       .filter((motion) => !scope || motion.projectId === scope)
       .sort((a, b) => b.createdAt - a.createdAt)[0];
-    return analysisOverview(sessions, latest?.result);
-  }, [data.sessions, data.extras?.motions, scope]);
+    return analysisOverview(sessions, latest?.result, scope ? {
+      projectId: scope, motifs: data.extras?.motifs ?? [],
+      clips: data.extras?.timelines.find(t => t.projectId === scope)?.clips ?? [],
+    } : undefined, scope ? (layerAnalyses[scope] ? [layerAnalyses[scope]] : []) : Object.values(layerAnalyses));
+  }, [data.sessions, data.extras?.motions, data.extras?.motifs, data.extras?.timelines, scope, layerAnalyses]);
+  const expected = (data.extras?.timelines ?? []).filter(t => !scope || t.projectId === scope).length;
+  const layerReport = layerAlignmentReport(scope ? (layerAnalyses[scope] ? [layerAnalyses[scope]] : []) : Object.values(layerAnalyses), expected);
   const open = (section: 'body' | 'music' | 'movements') =>
     router.push({
       pathname: '/analysis-detail',
@@ -82,16 +90,20 @@ export default function AnalysisScreen() {
           )}
         </Text>
       </AnalysisSection>
-      <AnalysisSection title="Music" scale={scale} onOpen={() => open('music')}>
+      <AnalysisSection title="Music & movement" scale={scale} onOpen={() => open('music')}>
         <MusicDonut slices={model.music} scale={scale} />
+        {model.music.length > 0 && <Text style={{fontSize:12 * scale, color:'#736879'}}>{layerReport.reason}</Text>}
         <Text style={paragraph}>
           {model.music[0] ? (
             <>
-              <Text style={highlight}>{model.music[0].label}</Text> {model.musicMeasured ? 'had the most detected signal during practice.' : 'was enabled most often during practice.'}
+              <Text style={highlight}>{model.music[0].label}</Text> {'accounts for the largest share of attributed movement time.'}
             </>
           ) : (
-            'No layer listening history yet.'
+            layerReport.reason
           )}
+        </Text>
+        <Text style={{fontFamily:'Manrope-Regular', fontSize:12 * scale, color:'#736879'}}>
+          {Math.round((model.alignment?.coverage ?? 0) * 100)}% of analyzed body-part time attributed. Includes capture-mix estimates; open details to separate them from movement-supported matches.
         </Text>
       </AnalysisSection>
       <AnalysisSection title="Movements" scale={scale} onOpen={() => open('movements')}>
@@ -103,7 +115,7 @@ export default function AnalysisScreen() {
               recorded movement in your choreography.
             </>
           ) : (
-            'No movement counts recorded yet.'
+            scope ? 'Per-movement counts are not stored by clip segment yet. Session totals are available in practice history.' : 'No movement counts recorded yet.'
           )}
         </Text>
       </AnalysisSection>

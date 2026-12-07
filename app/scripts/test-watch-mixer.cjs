@@ -63,3 +63,12 @@ assert.equal(isWatchReviewCommand(review, session, 'new-take'), false);
 assert.equal(isWatchReviewCommand(review, 'new-session', 'current-take'), false);
 assert.equal(isWatchReviewCommand({ session, reviewAction: 'save' }, session, undefined), false);
 console.log('PASS stale and absent take review rejection');
+const { isWatchTransportCommand } = require('./load-ts.cjs')('src/audio/watchTransport.ts');
+for (const [action, value] of [['seek', 0], ['seek', 72.125], ['setRate', .5], ['setRate', 1.25], ['setRate', 1.5]]) {
+  assert.ok(isWatchTransportCommand({session, transportAction: action, value}, session));
+  assert.equal(isWatchTransportCommand({session: 'stale', transportAction: action, value}, session), false);
+}
+for (const [action, value] of [['seek', -1], ['seek', NaN], ['seek', Infinity], ['seek', '12'], ['setRate', .25], ['setRate', 2], ['setRate', undefined]])
+  assert.equal(isWatchTransportCommand({session, transportAction: action, value}, session), false);
+assert.ok(isWatchTransportCommand({session, transportAction: 'rate'}, session));
+console.log('PASS absolute watch seek/rate values, legacy rate and session bounds');

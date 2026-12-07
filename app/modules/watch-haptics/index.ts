@@ -1,6 +1,8 @@
 import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
 export interface WatchHapticsNative {
+  readonly commandWakeSupported?: boolean;
+  addListener?(event: 'onCommandsReady', listener: (event: { session: string }) => void): { remove(): void };
   now(): number;
   connect(): Promise<{ name: string; roundTripMs: number }>;
   prepare(pattern: string): Promise<void>;

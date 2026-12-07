@@ -91,3 +91,10 @@ const clips = [clip('a', 'A', 0, 40), clip('b', 'B', 64, 8), clip('c', 'C', 96, 
   assert.equal(dropped, null);
   console.log('PASS: timeline reference windows, newest take vs other videos, distance and same-music exclusion, trims/moves, unavailable reasons, sliced runner');
 })().catch(error => { console.error(error); process.exit(1); });
+// The same performed window placed twice is not two independent occurrences.
+{
+ const result=M.timelineRepetition([A,C],[clip('a1','A',0,2),clip('a2','A',40,2),clip('c','C',96,4)]);
+ assert.equal(result.groups.find(g=>g.group==='arms').occurrences,2);
+ assert.equal(result.candidate,false);
+ assert.equal(result.groups[0].matches[0].comparedParts.length,1);
+}

@@ -273,7 +273,23 @@ var MovementHistory = class {
 };
 
 // src/tracking/motionSimilarity.ts
-var MOTION_SIMILARITY_METHOD = "beat_aligned_kinematics_v4";
+var MOTION_SIMILARITY_METHOD = "beat_aligned_kinematics_v5";
+function compareMotionGroup(current, previous) {
+  const plans = [false, true].map((mirrored) => {
+    const pairs = [];
+    for (const w of current) {
+      const part = mirrored ? w.part.slice(0, -1) + (w.part.endsWith("l") ? "r" : "l") : w.part;
+      const old = previous.find((p) => p.part === part);
+      if (!old) continue;
+      const comparison = motionWindowSimilarity(w, old);
+      if (!comparison) return null;
+      pairs.push({ current: w, previous: old, comparison });
+    }
+    return pairs.length ? { mirrored, pairs, score: Math.min(...pairs.map((p) => p.comparison.score)) } : null;
+  }).filter((p) => p !== null);
+  plans.sort((a, b) => b.pairs.length - a.pairs.length || b.score - a.score || Number(a.mirrored) - Number(b.mirrored));
+  return plans[0] ?? null;
+}
 var mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
 var rms = (xs) => Math.sqrt(mean(xs.map((x) => x * x)));
 var clamp = (x) => Math.max(0, Math.min(1, x));
@@ -354,6 +370,51 @@ function motionWindowSimilarity(current, previous) {
   const score = average * Math.sqrt(weakest);
   return { score: clamp(score), mirrored, posture: 1 - mean(poses), counts };
 }
+function repetitionRelation(score, amplitudeRatio) {
+  return score >= 0.5 ? amplitudeRatio < 0.75 || amplitudeRatio > 1.33 ? "variation_candidate" : "same_candidate" : "different";
+}
+
+// src/tracking/compareWindows.ts
+function compareRecordedWindows(current, previous) {
+  const group = (windows) => {
+    const groups = /* @__PURE__ */ new Map();
+    for (const w of windows) {
+      const key = `${w.part.slice(0, 3)}:${w.start}:${w.end}:${w.musicStart}:${w.musicEnd}`;
+      groups.set(key, [...groups.get(key) ?? [], w]);
+    }
+    return [...groups.values()];
+  };
+  return group(current).flatMap((windows) => {
+    const candidates = group(previous).filter((old) => old[0].part.slice(0, 3) === windows[0].part.slice(0, 3)).map((old) => compareMotionGroup(windows, old)).filter((x) => x !== null).sort((a, b) => b.pairs.length - a.pairs.length || b.score - a.score);
+    return (candidates[0]?.pairs ?? []).map(
+      ({ current: w, previous: old, comparison: match }) => {
+        const amplitudeRatio = w.amplitude / old.amplitude;
+        return {
+          part: w.part,
+          similarity: match.score,
+          mirrored: match.mirrored,
+          relation: repetitionRelation(match.score, amplitudeRatio),
+          current: {
+            start: w.start,
+            end: w.end,
+            musicStart: w.musicStart,
+            musicEnd: w.musicEnd
+          },
+          previous: {
+            start: old.start,
+            end: old.end,
+            musicStart: old.musicStart,
+            musicEnd: old.musicEnd
+          },
+          amplitudeRatio,
+          durationRatio: (w.end - w.start) / (old.end - old.start),
+          postureDistance: match.posture,
+          counts: match.counts
+        };
+      }
+    );
+  });
+}
 
 // src/tracking/repetition.ts
 var PARTS2 = ["arm_l", "arm_r", "leg_l", "leg_r"];
@@ -364,14 +425,11 @@ var count = 24;
 var minMove = 0.12;
 var threshold = 0.5;
 var MAX_RECORDED_WINDOWS = 160;
-function repetitionRelation(score, amplitudeRatio) {
-  return score >= threshold ? amplitudeRatio < 0.75 || amplitudeRatio > 1.33 ? "variation_candidate" : "same_candidate" : "different";
-}
 function summarizeRepetition(matches) {
   const summarize = (prefix) => {
     const groups = /* @__PURE__ */ new Map();
     for (const match of matches.filter((m) => m.part.startsWith(prefix))) {
-      const key = [match.previous.start, match.previous.end, match.current.start, match.current.end].join(":");
+      const key = [match.previous.start, match.previous.end, match.current.start, match.current.end, match.mirrored].join(":");
       const group2 = groups.get(key) ?? [];
       group2.push(match);
       groups.set(key, group2);
@@ -379,7 +437,7 @@ function summarizeRepetition(matches) {
     const group = [...groups.values()].sort((a, b) => b.length - a.length || b[0].previous.end - a[0].previous.end)[0];
     if (!group?.length) return null;
     const mean4 = group.reduce((sum2, m) => sum2 + m.similarity, 0) / group.length;
-    return { meanSimilarity: round3(mean4), threshold, similar: mean4 >= threshold, parts: group.map((m) => m.part), mirroredParts: group.filter((m) => m.mirrored).map((m) => m.part), previous: group[0].previous, current: group[0].current };
+    return { meanSimilarity: round3(mean4), threshold, similar: group.every((m) => m.similarity >= threshold), parts: group.map((m) => m.part), mirroredParts: group.filter((m) => m.mirrored).map((m) => m.part), previous: group[0].previous, current: group[0].current };
   };
   const arms = summarize("arm_"), legs = summarize("leg_");
   return arms || legs ? { arms, legs } : null;
@@ -477,39 +535,10 @@ var RepetitionTracker = class {
     }
     this.frames.push(frame);
     const start = this.cameraAt(completed.start), end = this.cameraAt(completed.end);
-    for (const part of PARTS2) {
-      const segment = this.makeWindow(part, start, end, completed);
-      if (!segment) {
-        this.latest = this.latest.filter((x) => x.part !== part);
-        continue;
-      }
-      let best = null;
-      for (const old of this.library) {
-        if (old.end > start + 1e-3) continue;
-        const scored = motionWindowSimilarity(segment, old);
-        if (!scored) continue;
-        if (!best || scored.score > best.score) best = { window: old, score: scored.score, mirror: scored.mirrored, posture: scored.posture, counts: scored.counts };
-      }
-      this.latest = this.latest.filter((x) => x.part !== part);
-      if (best) {
-        const amplitudeRatio = segment.amplitude / best.window.amplitude;
-        const durationRatio = (end - start) / (best.window.end - best.window.start);
-        this.latest.push({
-          part,
-          similarity: round3(best.score),
-          mirrored: best.mirror,
-          relation: repetitionRelation(best.score, amplitudeRatio),
-          current: { start: round3(start), end: round3(end), musicStart: completed.start, musicEnd: completed.end },
-          previous: { start: round3(best.window.start), end: round3(best.window.end), musicStart: best.window.musicStart, musicEnd: best.window.musicEnd },
-          amplitudeRatio: round3(amplitudeRatio),
-          durationRatio: round3(durationRatio),
-          postureDistance: round3(best.posture),
-          counts: best.counts
-        });
-      }
-      this.library.push(segment);
-      if (this.recorded.length < MAX_RECORDED_WINDOWS) this.recorded.push(segment);
-    }
+    const segments = PARTS2.map((part) => this.makeWindow(part, start, end, completed)).filter((w) => !!w);
+    this.latest = compareRecordedWindows(segments, this.library.filter((old) => old.end <= start + 1e-3));
+    this.library.push(...segments);
+    this.recorded.push(...segments.slice(0, MAX_RECORDED_WINDOWS - this.recorded.length));
     this.library = this.library.filter((x) => end - x.end <= 120).slice(-80);
     this.frames = [lastFrame, frame];
     this.boundary = interval;
@@ -568,7 +597,7 @@ var RepetitionTracker = class {
     return { part, start, end, musicStart: interval.start, musicEnd: interval.end, sampleMusic: sampleMusic2, sampleCamera, amplitude, initial: first, points: displacement.map((row) => row.map((v) => v / amplitude)) };
   }
   snapshot() {
-    return { version: 4, method: MOTION_SIMILARITY_METHOD, threshold, windowCounts: 4, status: this.status, matches: this.latest };
+    return { version: 5, method: MOTION_SIMILARITY_METHOD, threshold, windowCounts: 4, status: this.status, matches: this.latest };
   }
   /** Copies of this take's windows, rounded so a long take fits one WebSocket message. */
   recordedWindows() {
@@ -2339,29 +2368,6 @@ var TARGET_POSE = {
 };
 var DANCE = both(reachRight, circleLeft);
 var demoFigure = (cue, t) => figure(cue === "still" ? null : cue === "dance" ? DANCE : cue === "yes" ? overheadO : TARGET_POSE[cue], t);
-
-// src/tracking/compareWindows.ts
-function compareRecordedWindows(current, previous) {
-  return current.flatMap((w) => {
-    const candidates = previous.map((old2) => ({ old: old2, match: motionWindowSimilarity(w, old2) })).filter((x) => x.match !== null).sort((a, b) => b.match.score - a.match.score);
-    const best = candidates[0];
-    if (!best?.match) return [];
-    const { old, match } = best;
-    const amplitudeRatio = w.amplitude / old.amplitude;
-    return [{
-      part: w.part,
-      similarity: match.score,
-      mirrored: match.mirrored,
-      relation: repetitionRelation(match.score, amplitudeRatio),
-      current: { start: w.start, end: w.end, musicStart: w.musicStart, musicEnd: w.musicEnd },
-      previous: { start: old.start, end: old.end, musicStart: old.musicStart, musicEnd: old.musicEnd },
-      amplitudeRatio,
-      durationRatio: (w.end - w.start) / (old.end - old.start),
-      postureDistance: match.posture,
-      counts: match.counts
-    }];
-  });
-}
 
 // src/tracking/display.ts
 function buildPacket(i, cfg) {

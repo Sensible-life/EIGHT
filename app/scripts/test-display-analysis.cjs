@@ -1,0 +1,24 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+(async () => {
+  const file = path.join(__dirname,'../../server/app/static/display/analysis-summary.js');
+  const {analysisSummaryRows,createAnalysisSummary} = await import('data:text/javascript;base64,'+Buffer.from(fs.readFileSync(file,'utf8')).toString('base64'));
+  assert.match(analysisSummaryRows(null,null).reason,/restart the updated server/);
+  const value = {reason:'Analyzed',summary:{windowCount:40,coverage:.5,layers:[{stem:'bass',share:1}]},windows:[]};
+  assert.equal(analysisSummaryRows(value,{shares:{arm_l:.6,leg_r:.4}}).coverage,'40 body-part windows · 50% of analyzed time attributed');
+  assert.deepEqual(analysisSummaryRows(value,null).layers,[['bass','100%']]);
+  assert.match(analysisSummaryRows({...value,summary:{...value.summary,layers:[{stem:'piano',share:1,mixSeconds:4}]}},null).layers[0][1],/mix estimate/);
+  const node = () => ({children:[],textContent:'',append(...children){this.children.push(...children)},replaceChildren(){this.children=[]}});
+  global.document = {createElement:node};
+  const container=node(), display=createAnalysisSummary(container);
+  const text=()=>JSON.stringify(container);
+  display.connected(true); display.alignment(value); display.body({shares:{arm_l:.6}});
+  assert.match(text(),/60%/); assert.match(text(),/bass/);
+  display.alignment({status:'pending',reason:'Recomputing',summary:{windowCount:0,coverage:0,layers:[]}});
+  display.body(null);
+  assert.doesNotMatch(text(),/bass/); assert.doesNotMatch(text(),/60%/);
+  assert.match(text(),/Recomputing/);
+  display.connected(false); assert.match(text(),/Disconnected/);
+  console.log('PASS: main display renders full summary, empty/pending transitions, body shares and disconnect status');
+})().catch(e=>{console.error(e);process.exitCode=1;});

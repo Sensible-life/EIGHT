@@ -3,6 +3,7 @@ package com.systemdesign.choreolayer
 import android.content.Context
 import android.content.res.ColorStateList
 import android.os.SystemClock
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -48,6 +49,7 @@ internal class MixerPanel(
 
                 override fun onTouchEvent(e: MotionEvent): Boolean {
                     if (swipe) {
+                        if (e.actionMasked == MotionEvent.ACTION_CANCEL) { swipe = false; return true }
                         if (e.actionMasked == MotionEvent.ACTION_UP) {
                             move(if (e.x < downX) 1 else -1)
                             swipe = false
@@ -74,7 +76,13 @@ internal class MixerPanel(
     private var status: TextView? = null
     private var percent: TextView? = null
     private var slider: SeekBar? = null
-    private var progress: ProgressBar? = null
+    private var transportControls: FrameLayout? = null
+    private var pageDots: TextView? = null
+    private var transportPage = ""
+    private var pendingSeek: Double? = null
+    private var seekAt = 0L
+    private var pendingRate: Double? = null
+    private var rateAt = 0L
     private var loopRail: LoopTimelineView? = null
     private var wasRecording = false
     private val buttons = mutableMapOf<String, Button>()
@@ -83,6 +91,22 @@ internal class MixerPanel(
     private var pendingAt = 0L
     private var recordPendingAt = 0L
     private var recordPendingState = false
+
+    private fun scrollingTitle(value: String, size: Float) = text(value, size).apply {
+        setSingleLine(true)
+        setHorizontallyScrolling(true)
+        ellipsize = TextUtils.TruncateAt.MARQUEE
+        marqueeRepeatLimit = -1
+        isSelected = true
+    }
+
+    private fun updateTitle(value: String, scroll: Boolean = true) {
+        title?.let {
+            // Transport updates arrive frequently: assigning identical text restarts the marquee.
+            if (it.text.toString() != value) it.text = value
+            if (it.isSelected != scroll) it.isSelected = scroll
+        }
+    }
 
     private fun text(value: String, size: Float = 16f) =
         TextView(context).apply {
@@ -140,8 +164,9 @@ internal class MixerPanel(
         }
 
     private fun go(next: String) {
+        val keepRail = page in listOf("player", "loop") && next in listOf("player", "loop")
         page = next
-        renderedKey = ""
+        if (!keepRail) renderedKey = ""
         pendingVolume = null
         render(state)
         view.post { view.scrollTo(0, 0) }
@@ -178,18 +203,82 @@ internal class MixerPanel(
     }
 
     private fun rail() {
-        progress =
-            ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
-                max = 1000
-                progressTintList = ColorStateList.valueOf(theme.accent)
-                progressBackgroundTintList = ColorStateList.valueOf(0xFF606060.toInt())
+        loopRail = LoopTimelineView(context).apply {
+            onPreview = { at -> status?.text = "${time(at)} / ${time(duration)}" }
+            onSeek = { at ->
+                pendingSeek = at
+                seekAt = SystemClock.elapsedRealtime()
+                commands.enqueueTransportValue(session, "seek", at)
             }
-        content.addView(
-            progress,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, theme.dp(12)).apply {
-                setMargins(theme.dp(2), theme.dp(10), theme.dp(2), theme.dp(6))
-            },
-        )
+        }
+        content.addView(loopRail,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, theme.dp(32)))
+    }
+
+    private fun buildTransport() {
+        val heading = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+        }
+        val back = button("‹", "home") { go("home") }.apply {
+            contentDescription = "Back to start"
+            background = theme.rounded(theme.background)
+        }
+        title = scrollingTitle("", 12f)
+        status = text("", 10f).apply { setSingleLine(true) }
+        heading.addView(title, LinearLayout.LayoutParams(-1, theme.dp(24)))
+        heading.addView(status, LinearLayout.LayoutParams(-1, theme.dp(16)))
+        content.addView(LinearLayout(context).apply {
+            gravity = Gravity.CENTER
+            addView(back, LinearLayout.LayoutParams(theme.dp(28), theme.dp(40)))
+            addView(heading, LinearLayout.LayoutParams(0, theme.dp(40), 1f))
+            addView(View(context), LinearLayout.LayoutParams(theme.dp(28), 1))
+        })
+        rail()
+        transportControls = FrameLayout(context)
+        content.addView(transportControls, LinearLayout.LayoutParams(-1, theme.dp(64)))
+        pager()
+    }
+
+    /** The header and controls change, but the same seek rail stays mounted in place. */
+    private fun updateTransportPage() {
+        if (transportPage == page) return
+        transportPage = page
+        val host = transportControls ?: return
+        host.removeAllViews()
+        for (key in listOf("play", "rate", "loopA", "loopB", "clearLoop")) buttons.remove(key)
+        val body = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+        }
+        if (page == "player") {
+            body.addView(row(
+                button("▶", "play", true) { send(if (transport().optBoolean("playing")) "pause" else "play") },
+                button("1×", "rate") {
+                    val rates = listOf(.5, .75, 1.0, 1.25, 1.5)
+                    val current = pendingRate ?: transport().optDouble("rate", 1.0)
+                    val index = rates.indexOfFirst { abs(it - current) < .01 }
+                    val next = rates[(index + 1).mod(rates.size)]
+                    pendingRate = next
+                    rateAt = SystemClock.elapsedRealtime()
+                    commands.enqueueTransportValue(session, "setRate", next)
+                    buttons["rate"]?.text = "${next}× …"
+                }.apply { contentDescription = "Change playback speed" },
+            ))
+        } else {
+            val points = row(
+                button("A", "loopA", true) { send("loopA") },
+                button("B", "loopB", true) { send("loopB") },
+            )
+            for (i in 0 until points.childCount) points.getChildAt(i).layoutParams.height = theme.dp(34)
+            body.addView(points, LinearLayout.LayoutParams(-1, theme.dp(38)))
+            body.addView(button("Clear loop", "clearLoop") { send("clearLoop") }.apply {
+                background = theme.rounded(theme.background)
+                textSize = 10f * theme.scale
+            }, LinearLayout.LayoutParams(-1, theme.dp(26)))
+        }
+        host.addView(body, FrameLayout.LayoutParams(-1, -1))
+        pageDots?.text = listOf("player", "loop", "record").joinToString("  ") { if (it == page) "●" else "·" }
     }
 
     private fun header(label: String) {
@@ -200,7 +289,7 @@ internal class MixerPanel(
                     background = theme.rounded(theme.background)
                     textSize = 22f * theme.scale
                 }
-        title = text(label, 16f)
+        title = text(label, 13f).apply { setSingleLine(true); ellipsize = TextUtils.TruncateAt.END }
         val h =
             LinearLayout(context).apply {
                 gravity = Gravity.CENTER
@@ -219,8 +308,8 @@ internal class MixerPanel(
                 },
                 10f,
             )
-        content.addView(
-            row(
+        pageDots = dot
+        val pagerRow = row(
                 button("‹", "previous") { move(-1) }
                     .apply {
                         background = theme.rounded(theme.background)
@@ -233,7 +322,10 @@ internal class MixerPanel(
                         contentDescription = "Next page"
                     },
             )
-        )
+        if (page in listOf("player", "loop")) {
+            for (i in 0 until pagerRow.childCount) pagerRow.getChildAt(i).layoutParams.height = theme.dp(28)
+        }
+        content.addView(pagerRow)
     }
 
     private fun volume(value: Int) {
@@ -257,55 +349,19 @@ internal class MixerPanel(
         title = null
         status = null
         slider = null
-        progress = null
+        loopRail = null
+        transportControls = null
+        transportPage = ""
+        pageDots = null
         percent = null
         when (page) {
             "home" -> {
-                title = text(transport().optString("title", "EIGHT 8"), 20f)
+                title = scrollingTitle(transport().optString("title", "EIGHT 8"), 13f)
                 content.addView(title)
                 addButton("Player", "player", true) { go("player") }
                 addButton("Layers", "layers") { go("layers") }
             }
-            "player" -> {
-                header(transport().optString("title", "Player"))
-                status = text("", 12f)
-                content.addView(status)
-                rail()
-                content.addView(
-                    row(
-                        button("≪", "back") { send("back") }
-                            .apply { contentDescription = "Back five seconds" },
-                        button("▶", "play", true) {
-                            send(if (transport().optBoolean("playing")) "pause" else "play")
-                        },
-                        button("≫", "forward") { send("forward") }
-                            .apply { contentDescription = "Forward five seconds" },
-                        button("1×", "rate") { send("rate") }
-                            .apply { contentDescription = "Change playback speed" },
-                    )
-                )
-                pager()
-            }
-            "loop" -> {
-                header("Loop")
-                loopRail = LoopTimelineView(context)
-                content.addView(
-                    loopRail,
-                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, theme.dp(28)),
-                )
-                content.addView(
-                    row(
-                        button("A", "loopA", true) { send("loopA") },
-                        button("B", "loopB", true) { send("loopB") },
-                    )
-                )
-                content.addView(
-                    button("Clear loop", "clearLoop") { send("clearLoop") }
-                        .apply { background = theme.rounded(theme.background) },
-                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, theme.dp(32)),
-                )
-                pager()
-            }
+            "player", "loop" -> buildTransport()
             "record" -> {
                 header("Record")
                 status = text("Camera Ready", 11f)
@@ -482,6 +538,8 @@ internal class MixerPanel(
             shownSuggestion = ""
             recordPendingAt = 0
             pendingVolume = null
+            pendingSeek = null
+            pendingRate = null
         }
         val capture = capture()
         val review = review()
@@ -503,7 +561,7 @@ internal class MixerPanel(
         val layers = input.optJSONArray("layers")
         layerIndex = layerIndex.coerceIn(0, layers?.length() ?: 0)
         val key =
-            "$session:$page:$layerIndex:${layers?.toString()?.let { (0 until (layers.length())).joinToString { index -> layers.getJSONObject(index).optString("stem") } }}"
+            "$session:${if (page in listOf("player", "loop")) "transport" else page}:$layerIndex:${layers?.toString()?.let { (0 until (layers.length())).joinToString { index -> layers.getJSONObject(index).optString("stem") } }}"
         if (key != renderedKey) {
             renderedKey = key
             build()
@@ -511,38 +569,47 @@ internal class MixerPanel(
         val t = transport()
         val position = t.optDouble("position", 0.0)
         val duration = t.optDouble("duration", 0.0)
-        progress?.progress =
-            if (duration > 0) (position / duration * 1000).toInt().coerceIn(0, 1000) else 0
         when (page) {
-            "home" -> title?.text = t.optString("title", "EIGHT 8")
-            "player" -> {
-                title?.text = t.optString("title", "Player")
-                status?.text = "${time(position)} / ${time(duration)}"
-                buttons["play"]?.text = if (t.optBoolean("playing")) "Ⅱ" else "▶"
-                buttons["play"]?.contentDescription =
-                    if (t.optBoolean("playing")) "Pause" else "Play"
-                buttons["rate"]?.text = "${t.optDouble("rate",1.0)}×"
-                for (action in listOf("play", "back", "forward", "rate")) buttons[action]
-                    ?.isEnabled = !t.optBoolean("busy", true) && (action == "play" || !recording)
-            }
-            "loop" -> {
+            "home" -> updateTitle(t.optString("title", "EIGHT 8"))
+            "player", "loop" -> {
+                updateTransportPage()
+                val now = SystemClock.elapsedRealtime()
+                pendingSeek?.let {
+                    if (abs(position - it) < 1 || now - seekAt > 3000) pendingSeek = null
+                }
+                pendingRate?.let {
+                    if (abs(t.optDouble("rate", 1.0) - it) < .01) pendingRate = null
+                    else if (now - rateAt > 5000) {
+                        pendingRate = null
+                        Toast.makeText(context, "Speed not confirmed. Reload the phone app.", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                updateTitle(if (page == "loop") "Loop" else t.optString("title", "Player"), page != "loop")
+                if (loopRail?.isSeeking != true)
+                    status?.text = if (page == "loop" && pendingSeek == null) "Set A → B" else "${time(pendingSeek ?: position)} / ${time(duration)}"
                 val loop = t.optJSONObject("loop")
                 val a = t.optDouble("loopA", Double.NaN)
                 val start = loop?.optDouble("start") ?: a
+                val busy = t.optBoolean("busy", true)
                 loopRail?.let {
-                    it.position = position
+                    it.position = pendingSeek ?: position
                     it.duration = duration
                     it.start = start
                     it.end = loop?.optDouble("end") ?: Double.NaN
+                    it.isEnabled = it.isSeeking || (!busy && !recording && duration > 0)
+                    it.alpha = if (it.isEnabled) 1f else .4f
                     it.invalidate()
                 }
-                buttons["loopA"]?.text = if (start.isFinite()) "A ${time(start)}" else "A"
-                buttons["loopB"]?.text =
-                    if (loop != null) "B ${time(loop.optDouble("end"))}" else "B"
+                buttons["play"]?.text = if (t.optBoolean("playing")) "Ⅱ" else "▶"
+                buttons["play"]?.contentDescription = if (t.optBoolean("playing")) "Pause" else "Play"
+                buttons["play"]?.isEnabled = !busy
+                buttons["rate"]?.text = "${pendingRate ?: t.optDouble("rate", 1.0)}×${if (pendingRate != null) " …" else ""}"
+                buttons["rate"]?.isEnabled = !busy && !recording
+                buttons["loopA"]?.text = if (start.isFinite()) "A ${time(start)}" else "Set A"
+                buttons["loopB"]?.text = if (loop != null) "B ${time(loop.optDouble("end"))}" else "Set B"
                 for (action in listOf("loopA", "loopB", "clearLoop")) buttons[action]?.isEnabled =
-                    !recording &&
-                        !t.optBoolean("busy", true) &&
-                        (action != "loopB" || a.isFinite() && position > a + .2)
+                    !recording && !busy && pendingSeek == null &&
+                    (action != "loopB" || a.isFinite() && position > a + .2)
             }
             "record" -> {
                 if (

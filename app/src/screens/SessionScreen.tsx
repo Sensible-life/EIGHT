@@ -1,3 +1,4 @@
+import { ScreenState } from '../components/shared/ScreenState';
 import { displayMessage } from '../ui/displayMessage';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
@@ -68,17 +69,13 @@ export default function SessionScreen() {
         />
       </Page>
     );
-  if (!resolved || error)
-    return (
-      <Page>
-        <Empty
-          title={error ? 'Check your music files' : 'Preparing saved files'}
-          detail={error || 'Loading layers saved on this device.'}
-          action={'Back to project'}
-          onPress={() => router.replace({ pathname: '/project', params: { id: project.id } })}
-        />
-      </Page>
-    );
+  if (!resolved || error) return <ScreenState
+    loading={!error}
+    icon="alert-circle-outline"
+    title={error ? 'Check your music files' : 'Preparing saved files'}
+    detail={error || 'Opening layers saved on this device.'}
+    back={{title:'Back to project', onPress:() => router.replace({pathname:'/project',params:{id:project.id}})}}
+  />;
   return (
     <PlayerScreen
       onSaveVideo={async (take) => {

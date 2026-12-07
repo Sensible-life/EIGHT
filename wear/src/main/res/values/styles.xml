@@ -1,0 +1,8 @@
+<resources>
+    <!-- Horizontal gestures control transport/pages. Hardware Back/Home still work. -->
+    <style name="WatchTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowSwipeToDismiss">false</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>

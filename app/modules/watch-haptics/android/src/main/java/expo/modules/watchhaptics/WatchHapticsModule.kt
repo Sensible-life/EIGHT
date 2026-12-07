@@ -3,15 +3,26 @@ package expo.modules.watchhaptics
 import android.os.SystemClock
 import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.CapabilityClient
+import com.google.android.gms.wearable.MessageClient
 import com.google.android.gms.wearable.Wearable
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 
 class WatchHapticsModule : Module() {
-  private var node: String? = null
+  @Volatile private var node: String? = null
+  private val mixerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  private val commandListener = MessageClient.OnMessageReceivedListener { event ->
+    if (event.path == "/layerlab/commands-ready" && event.sourceNodeId == node && event.data.size in 1..100) {
+      sendEvent("onCommandsReady", mapOf("session" to String(event.data, Charsets.UTF_8)))
+    }
+  }
   private var clockOffset = 0.0
   private var sequence = 0L
   private val session = UUID.randomUUID().toString()
@@ -25,6 +36,17 @@ class WatchHapticsModule : Module() {
   }
   override fun definition() = ModuleDefinition {
     Name("WatchHaptics")
+    Constant("commandWakeSupported") { true }
+    Events("onCommandsReady")
+    OnStartObserving {
+      Wearable.getMessageClient(context).addListener(commandListener)
+        .addOnFailureListener { android.util.Log.w("EightWatch", "Command wake-up unavailable; polling remains active", it) }
+    }
+    OnStopObserving { appContext.reactContext?.let { Wearable.getMessageClient(it).removeListener(commandListener) } }
+    OnDestroy {
+      appContext.reactContext?.let { Wearable.getMessageClient(it).removeListener(commandListener) }
+      mixerScope.cancel()
+    }
     Function("now") { SystemClock.elapsedRealtime().toDouble() }
     AsyncFunction("connect") {
       node = null
@@ -63,6 +85,7 @@ class WatchHapticsModule : Module() {
       Unit
     }
     AsyncFunction("test") { request("test", JSONObject()); Unit }
-    AsyncFunction("mixer") { state: String -> request("mixer", JSONObject(state)).toString() }
+    // A slow haptic RPC must not hold up the control channel on Expo's shared module queue.
+    AsyncFunction("mixer") { state: String -> request("mixer", JSONObject(state)).toString() }.runOnQueue(mixerScope)
   }
 }

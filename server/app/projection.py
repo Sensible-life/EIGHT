@@ -3,7 +3,9 @@
 from fastapi import APIRouter
 from .display import pages, recordings, relay
 from .display.state import rooms as rooms
+from .personalization.routes import router as personas_router
 
 router = APIRouter()
 for module in (recordings, pages, relay):
     router.include_router(module.router)
+router.include_router(personas_router)

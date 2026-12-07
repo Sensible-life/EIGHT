@@ -66,6 +66,8 @@ def release_all(state: dict) -> None:
         remove_files(take)
     takes(state).clear()
     state["take"] = None
+    from .evidence import discard
+    for item in state.pop('frame_evidence', {}).values(): discard(item)
 
 
 def _room_for(state: dict) -> bool:

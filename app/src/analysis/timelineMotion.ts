@@ -7,10 +7,10 @@
 // separately; a limb that was not seen has no window and is never scored as zero.
 //
 // Similarity is the same beat-aligned kinematic score the live tracker uses (tracking/repetition.ts), not a probability.
-import type { CountComparison } from '../tracking/motionSimilarity';
+import { compareMotionGroup, type CountComparison } from '../tracking/motionSimilarity';
 import type { Motif } from '../state/extras';
 import type { TimelineClip } from '../editor/timeline';
-import { motionWindowSimilarity, MOTION_SIMILARITY_METHOD, REPETITION_THRESHOLD, type MotionWindow } from '../tracking/repetition';
+import { MOTION_SIMILARITY_METHOD, REPETITION_THRESHOLD, type MotionWindow } from '../tracking/repetition';
 
 /** Test values agreed for the prototype; adjust after real-camera trials. */
 export const TIMELINE_REPETITION = {
@@ -28,6 +28,7 @@ export type PlacedWindow = MotionWindow & { key: string; motifId: string; clipId
 export type RepetitionMatch = {
   motifId: string; part: MotionWindow['part']; currentPart: MotionWindow['part']; mirrored: boolean; similarity: number; counts: CountComparison[];
   timelineStart: number; timelineEnd: number; musicStart: number; musicEnd: number;
+  comparedParts: { currentPart: MotionWindow['part']; part: MotionWindow['part']; similarity: number }[];
 };
 export type RepetitionGroup = {
   group: Group; timelineStart: number; timelineEnd: number; musicStart: number; musicEnd: number;
@@ -84,7 +85,6 @@ export function isDistant(a: PlacedWindow, b: PlacedWindow, minDistanceCounts: n
 }
 
 type Options = { threshold?: number; requiredOccurrences?: number; minDistanceCounts?: number };
-type Pending = { current: PlacedWindow; matches: (RepetitionMatch & { key: string })[] };
 
 /** Unavailable result with the reason the Inspector shows. */
 function unavailable(reason: string, revision: string, o: Required<Options>, reference: PlacedWindow[], current: TimelineRepetition['current']): TimelineRepetition {
@@ -104,39 +104,41 @@ export function* compareTimelineRepetition(placed: PlacedWindow[], revision: str
   if (!current.length) return unavailable('No video on the timeline has saved four-count movement data yet.', revision, o, reference, head);
   if (!reference.length) return unavailable('No other video on the timeline has four-count movement data to compare with.', revision, o, reference, head);
 
-  const pending: Pending[] = [];
-  let pairs = 0;
-  for (const window of current) {
-    const entry: Pending = { current: window, matches: [] };
-    for (const other of reference) {
-      if (groupOf(other.part) !== groupOf(window.part) || !isDistant(window, other, o.minDistanceCounts)) continue;
-      const scored = motionWindowSimilarity(window, other);
-      if (++pairs % 16 === 0) yield pairs;
-      if (!scored || scored.score < o.threshold) continue;
-      entry.matches.push({ key: `${other.clipId}:${other.musicStart}`, motifId: other.motifId, part: other.part, currentPart: window.part, mirrored: scored.mirrored,
-        similarity: round(scored.score), counts: scored.counts, timelineStart: round(other.timelineStart), timelineEnd: round(other.timelineEnd), musicStart: other.musicStart, musicEnd: other.musicEnd });
+  const groupWindows = (windows: PlacedWindow[]) => {
+    const grouped = new Map<string, PlacedWindow[]>();
+    for (const w of windows) {
+      const key = `${w.motifId}:${w.clipId}:${w.musicStart}:${w.musicEnd}:${groupOf(w.part)}`;
+      grouped.set(key, [...(grouped.get(key) ?? []), w]);
     }
-    pending.push(entry);
+    return [...grouped.values()];
+  };
+  const referenceGroups = groupWindows(reference), out: RepetitionGroup[] = [];
+  let pairs = 0;
+  for (const windows of groupWindows(current)) {
+    const first = windows[0], matches = new Map<string, RepetitionMatch>();
+    for (const other of referenceGroups) {
+      const old = other[0];
+      if (groupOf(first.part) !== groupOf(old.part) || !isDistant(first, old, o.minDistanceCounts)) continue;
+      const scored = compareMotionGroup(windows, other);
+      if (++pairs % 8 === 0) yield pairs;
+      if (!scored || scored.score < o.threshold) continue;
+      // Show the weaker compared limb's count evidence, not the prettiest limb/frame.
+      const weakest = [...scored.pairs].sort((a,b)=>a.comparison.score-b.comparison.score)[0];
+      const match: RepetitionMatch = { motifId: old.motifId, part: weakest.previous.part, currentPart: weakest.current.part,
+        mirrored: scored.mirrored, similarity: round(scored.score), counts: weakest.comparison.counts,
+        timelineStart: round(old.timelineStart), timelineEnd: round(old.timelineEnd), musicStart: old.musicStart, musicEnd: old.musicEnd,
+        comparedParts: scored.pairs.map(p=>({currentPart:p.current.part,part:p.previous.part,similarity:round(p.comparison.score)})) };
+      // Duplicating a clip is not another performed movement.
+      const key = `${old.motifId}:${old.musicStart}:${old.musicEnd}`;
+      if (!matches.has(key) || matches.get(key)!.similarity < match.similarity) matches.set(key, match);
+    }
+    const sorted = [...matches.values()].sort((a,b)=>b.similarity-a.similarity);
+    out.push({group:groupOf(first.part), timelineStart:round(first.timelineStart),timelineEnd:round(first.timelineEnd),
+      musicStart:first.musicStart,musicEnd:first.musicEnd,observedParts:windows.map(w=>w.part).sort(),
+      occurrences:1+matches.size,videos:new Set(sorted.map(m=>m.motifId)).size,matches:sorted.slice(0,TIMELINE_REPETITION.maxMatches)});
     yield pairs;
   }
-
-  // One group per limb group and current four count: left and right of the same passage count once.
-  const groups = new Map<string, { group: Group; first: PlacedWindow; parts: Set<MotionWindow['part']>; matches: Map<string, RepetitionMatch> }>();
-  for (const { current: w, matches } of pending) {
-    const id = `${groupOf(w.part)}:${w.musicStart}:${w.clipId}`;
-    const item = groups.get(id) ?? { group: groupOf(w.part), first: w, parts: new Set(), matches: new Map() };
-    item.parts.add(w.part);
-    for (const { key, ...match } of matches) {
-      const existing = item.matches.get(key);
-      if (!existing || match.similarity > existing.similarity) item.matches.set(key, match);
-    }
-    groups.set(id, item);
-  }
-  const out: RepetitionGroup[] = [...groups.values()].map(({ group, first, parts, matches }) => {
-    const sorted = [...matches.values()].sort((a, b) => b.similarity - a.similarity);
-    return { group, timelineStart: round(first.timelineStart), timelineEnd: round(first.timelineEnd), musicStart: first.musicStart, musicEnd: first.musicEnd,
-      observedParts: [...parts].sort(), occurrences: 1 + matches.size, videos: new Set(sorted.map(m => m.motifId)).size, matches: sorted.slice(0, TIMELINE_REPETITION.maxMatches) };
-  }).sort((a, b) => b.occurrences - a.occurrences || (b.matches[0]?.similarity ?? 0) - (a.matches[0]?.similarity ?? 0) || a.timelineStart - b.timelineStart);
+  out.sort((a,b)=>b.occurrences-a.occurrences || (b.matches[0]?.similarity??0)-(a.matches[0]?.similarity??0) || a.timelineStart-b.timelineStart);
   return { version: 1, status: 'ready', revision, threshold: o.threshold, requiredOccurrences: o.requiredOccurrences, minDistanceCounts: o.minDistanceCounts,
     reference: { videos: new Set(reference.map(w => w.motifId)).size, windows: reference.length }, current: head,
     groups: out.filter(g => g.matches.length).slice(0, TIMELINE_REPETITION.maxGroups), candidate: out.some(g => g.occurrences >= o.requiredOccurrences) };

@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from .config import DATA_DIR
 from .jobs.routes import router as jobs_router
+from .jobs.layer_rhythm import router as layer_rhythm_router
 from .jobs.descriptors import router as descriptors_router
 from .jobs.mood_refresh import router as mood_refresh_router
 from .routes.health import router as health_router
@@ -27,6 +28,7 @@ for router in (
     evidence_router,
     health_router,
     jobs_router,
+    layer_rhythm_router,
     descriptors_router,
     mood_refresh_router,
 ):

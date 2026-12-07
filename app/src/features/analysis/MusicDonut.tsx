@@ -14,7 +14,7 @@ function arc(start: number, end: number) {
     large = end - start > Math.PI ? 1 : 0;
   return `M ${a.x} ${a.y} A 99 99 0 ${large} 1 ${b.x} ${b.y} L ${c.x} ${c.y} A 60 60 0 ${large} 0 ${d.x} ${d.y} Z`;
 }
-/** The ring is a data visualization: its arcs reflect audible layer time, not a fixed mock chart. */
+/** The ring is a data visualization: its arcs reflect supported movement–layer association time, not a fixed mock chart. */
 export function MusicDonut({ slices, scale }: { slices: MusicSlice[]; scale: number }) {
   const ordered = [...slices].reverse();
   return (
@@ -25,7 +25,7 @@ export function MusicDonut({ slices, scale }: { slices: MusicSlice[]; scale: num
         viewBox="0 0 200 200"
         accessibilityRole="image"
         accessibilityLabel={
-          slices.length ? 'Audible layer listening time' : 'No layer listening history'
+          slices.length ? 'Instrument associations, including capture-mix estimates' : 'No supported instrument association'
         }
       >
         <Circle cx={100} cy={100} r={79.5} stroke="#EBEFF0" strokeWidth={39} fill="none" />
@@ -67,7 +67,7 @@ export function MusicDonut({ slices, scale }: { slices: MusicSlice[]; scale: num
       >
         {(slices.length
           ? slices
-          : [{ stem: 'empty', label: 'No listening data', share: 0, color: '#EBEFF0' }]
+          : [{ stem: 'empty', label: 'No distinct match yet', share: 0, color: '#EBEFF0' }]
         ).map((slice) => (
           <View
             key={slice.stem}

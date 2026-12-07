@@ -1,3 +1,5 @@
+import type { DecisionMusic, DecisionFeedback } from '../analysis/decisionContext';
+import type { LayerRhythm, Beat, Analysis } from '../api';
 import type { HapticSource } from '../haptics/pattern';
 import type { Segment, Level } from '../tracking/types';
 import type { Mix } from '../audio/mix';
@@ -13,7 +15,8 @@ export type Motif = { id: string; projectId: string; sessionId?: string; name: s
   /** Server-made thumbnails for the editor timeline and video picker. */
   strip?: Filmstrip };
 export type Composition = { id: string; projectId: string; name: string; motifIds: string[]; createdAt: number };
-export type Extras = { watch: { source: HapticSource; threshold: number; offset: number }; motions: MotionRecord[]; motifs: Motif[]; compositions: Composition[]; timelines: TimelineDraft[]; finished: FinishedTimeline[]; posts: Post[]; badges: string[]; missionGoal: number; exploreLiked: string[]; exploreSaved: string[] };
+export type StoredLayerRhythm = { projectId: string; sourceKey: string; features: LayerRhythm; beats: Beat[]; envelope?: Pick<Analysis['envelope'], 'rate' | 'stems'> };
+export type Extras = { decisionMusic?: DecisionMusic[]; decisionFeedback?: DecisionFeedback[]; layerRhythms?: StoredLayerRhythm[]; watch: { source: HapticSource; threshold: number; offset: number }; motions: MotionRecord[]; motifs: Motif[]; compositions: Composition[]; timelines: TimelineDraft[]; finished: FinishedTimeline[]; posts: Post[]; badges: string[]; missionGoal: number; exploreLiked: string[]; exploreSaved: string[] };
 export const defaultExtras = (): Extras => ({ watch: { source: 'bass', threshold: .25, offset: 0 }, motions: [], motifs: [], compositions: [], timelines: [], finished: [], posts: [], badges: [], missionGoal: 3, exploreLiked: [], exploreSaved: [] });
 export const samplePosts = (): Post[] => [
   { id: 'sample-1', author: "Min · Sample", text: "Practiced with just the bass layer today.", sample: true, likes: 12, liked: false, comments: ["Sample comment · I'll try the kick next time."] },

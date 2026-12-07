@@ -1,6 +1,7 @@
+import { ScreenState } from '../components/shared/ScreenState';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useContext, type ReactNode } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { View } from 'react-native';
 import { Text } from '../components/ui/text';
 import { useLibrary } from '../state/LibraryProvider';
 import { C } from '../theme';
@@ -45,7 +46,7 @@ export function ScreenShell({
             backgroundColor: immersive ? C.missionBg : ['/', '/workspace', '/project', '/new-session', '/choose-music'].includes(path) ? '#FFF' : C.bg,
           }}
         >
-          {ready ? children : <ActivityIndicator color={C.accent} style={{ flex: 1 }} />}
+          {ready ? children : <ScreenState loading title="Opening Eight" detail="Restoring your projects." />}
         </View>
       </View>
     </View>

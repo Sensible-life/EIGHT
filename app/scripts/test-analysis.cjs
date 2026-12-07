@@ -43,3 +43,52 @@ const studio = analysisOverview([], { source:'imported', body:{leftWrist:.2,righ
 assert.equal(studio.bodyPercent('head'), null, 'a joint absent from studio data remains unmeasured');
 assert.equal(studio.upperLead, 'arm_r');
 console.log('PASS: Analysis dashboard binds real body shares, layer time and measured movement counts, preserving missing data, thresholds and saved records');
+
+// A selected project's current edit is authoritative, even with historical session totals.
+const motif = { id:'video', projectId:'p1', video:'file:///take.mp4', start:10, end:14,
+  recordingAnalysis:{events:[], samples:[
+    {recording:true,position:10.5,parts:{arm_l:3,arm_r:1}},
+    {recording:true,position:12.5,parts:{leg_l:8,leg_r:2}},
+  ]}};
+const source = {projectId:'p1',motifs:[motif],clips:[{id:'clip',motifId:'video',start:40,sourceStart:0,duration:1}]};
+const timeline = analysisOverview([session], undefined, source);
+assert.equal(timeline.bodyPercent('arm_l'),75);
+assert.equal(timeline.bodyPercent('leg_l'),null);
+assert.equal(timeline.bodyPercent('torso'),null);
+assert.equal(timeline.movesAvailable,false,'whole-session movement counts cannot stand in for trimmed footage');
+assert.equal(timeline.music.length,0,'missing per-take history cannot fall back to session listening');
+const trimmed = analysisOverview([session], undefined, {...source,clips:[{...source.clips[0],sourceStart:2}]});
+assert.equal(trimmed.bodyPercent('leg_l'),80);
+assert.equal(trimmed.bodyPercent('arm_l'),null);
+const deleted = analysisOverview([session], undefined, {...source,clips:[]});
+assert.equal(deleted.bodyAvailable,false);
+assert.equal(deleted.bodyPercent('arm_l'),null);
+console.log('PASS: project timeline trim, move, removal and missing-data authority');
+
+const oneLimb = analysisOverview([], undefined, {...source, motifs:[{...motif,recordingAnalysis:{events:[],samples:[{recording:true,position:10.5,parts:{leg_l:3}}]}}]});
+assert.equal(oneLimb.legLead,null,'unseen right leg is unknown, not less active');
+
+const undecided = analysisOverview([session], undefined, undefined, []);
+assert.equal(undecided.layers.length, 0, 'enabled-layer time must not become motion attribution');
+assert.equal(undecided.listeningLayers[0].stem, 'bass', 'keep listening as supporting information');
+assert.equal(undecided.alignment.coverage, 0);
+console.log('PASS: unavailable motion alignment never falls back to mixer listening time');
+
+{
+ const {layerAlignmentReport} = load('src/analysis/layerPresentation.ts');
+ assert.equal(layerAlignmentReport([],0).status,'unavailable');
+ assert.equal(layerAlignmentReport([],1).status,'pending');
+ const unavailable={status:'unavailable',reason:'Layer onset analysis is unavailable',windows:[],clippedWindows:0};
+ assert.match(layerAlignmentReport([unavailable]).reason,/updated server/);
+ const row={part:'arm_l',start:0,end:2,confirmed:true,scores:[{stem:'drums'}]};
+ const ready={status:'ready',windows:Array.from({length:20},(_,i)=>({...row,start:i*2,end:i*2+2})),clippedWindows:2};
+ const report=layerAlignmentReport([ready]);
+ assert.equal(report.summary.windowCount,20,'full timeline totals are independent of recent evidence truncation');
+ assert.equal(report.summary.matched,40);
+ assert.equal(report.summary.layers[0].share,1);
+ assert.equal(report.summary.clippedWindows,2);
+ const undecided=layerAlignmentReport([{...ready,windows:[{...row,confirmed:false}]}]);
+ assert.match(undecided.reason,/Analyzed 1/);
+ assert.equal(undecided.summary.layers.length,0);
+}
+console.log('PASS: visible pending/missing/undecided states and full-timeline summary');

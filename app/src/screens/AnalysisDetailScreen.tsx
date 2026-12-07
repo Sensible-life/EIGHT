@@ -1,6 +1,11 @@
+import { useLayerAnalyses } from '../analysis/LayerAnalysisProvider';
+import { LayerAlignmentCard } from '../features/analysis/LayerAlignmentCard';
 import { Text } from '../components/ui/text';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
+import { analysisOverview } from '../features/analysis/overview';
+import { BodyFigure } from '../features/analysis/BodyFigure';
+import { MovementBars } from '../features/analysis/MovementBars';
 import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { focusSummary, selectSessions } from '../analysis/summary';
 import BodyBalanceCard from '../features/tracking/BodyBalanceCard';
@@ -28,6 +33,7 @@ const categoryLabels: [Category, string][] = [
 ];
 export default function AnalysisDetailScreen() {
   const { data } = useLibrary();
+  const layerAnalyses = useLayerAnalyses();
   const params = useLocalSearchParams<{ project?: string; section?: string }>();
   const projectId = params.project || null;
   const [period, setPeriod] = useState<'week' | 'all'>('all'),
@@ -69,11 +75,15 @@ export default function AnalysisDetailScreen() {
     (session) =>
       session.tracking && session.tracking.trackedMs >= DEFAULT_CONFIG.app.min_tracked_s * 1000,
   );
-  const detectedLayers = layerSoundShares(sessions);
-  const layers = detectedLayers ?? layerShares(sessions);
   const focused = focusSummary(data.extras?.timelines ?? [], scope);
   const draft = project && data.extras?.timelines.find((t) => t.projectId === project.id);
   const clips = [...(draft?.clips ?? [])].sort((a, b) => a.start - b.start);
+  const timelineModel = scope ? analysisOverview([], undefined, {
+    projectId: scope, motifs: data.extras?.motifs ?? [],
+    clips: data.extras?.timelines.find(t => t.projectId === scope)?.clips ?? [],
+  }) : null;
+  const detectedLayers = scope ? null : layerSoundShares(sessions);
+  const layers = timelineModel?.layers ?? detectedLayers ?? layerShares(sessions);
   const sessionName = (id: string) =>
     data.projects.find((item) => item.id === id)?.job.name.replace(/\.[^.]+$/, '') ?? 'Project';
   const narrow = width < 340 || fontScale > 1.25;
@@ -101,6 +111,7 @@ export default function AnalysisDetailScreen() {
       )}
       <TrackingSpaceCard sessions={[selectedSession]} />
       <BodyBalanceCard sessions={[selectedSession]} />
+      <TrackingMovesCard sessions={[selectedSession]} />
       {selectedVideos.length > 0 && (
         <Card style={{ borderRadius: 16 }}>
           <Text style={ui.h3}>Recorded videos</Text>
@@ -143,7 +154,7 @@ export default function AnalysisDetailScreen() {
   return (
     <Page>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-        <Text style={[ui.small, { flex: 1 }]}>PERIOD</Text>
+        <Text style={[ui.small, { flex: 1 }]}>PRACTICE HISTORY PERIOD</Text>
         {(
           [
             ['week', 'Last 7 days'],
@@ -174,6 +185,14 @@ export default function AnalysisDetailScreen() {
       <ScreenTabs items={categoryLabels} value={category} onChange={setCategory} />
       {category === 'overview' && (
         <>
+          {timelineModel && (
+            <Card style={{ borderRadius: 16 }}>
+              <Text style={ui.h3}>Current choreography</Text>
+              <Text style={ui.body}>{clips.length} clips · {fmtTime(clips.reduce((total, clip) => total + clip.duration, 0))} on the timeline</Text>
+              <Text style={ui.small}>{timelineModel.sourceLabel}</Text>
+              <ActionButton title="View timeline analysis" secondary onPress={() => setCategory('movement')} />
+            </Card>
+          )}
           <SectionTitle
             title="Your practice"
             detail={scope ? 'Selected project' : 'All projects'}
@@ -339,8 +358,19 @@ export default function AnalysisDetailScreen() {
       {category === 'movement' && (
         <>
           <SectionTitle title="Movement" detail="Body and space" />
-          <BodyBalanceCard sessions={sessions} latest={motions[0]?.result} />
-          <TrackingMovesCard sessions={sessions} />
+          {timelineModel ? (
+            <Card style={{ borderRadius: 16 }}>
+              <Text style={ui.h3}>Current choreography timeline</Text>
+              <BodyFigure model={timelineModel} mode="eight" scale={Math.min(width - 64, 440) / 338} />
+              <Text style={ui.small}>{timelineModel.sourceLabel}</Text>
+              <Text style={ui.small}>Only retained video fragments are included. Trims and deleted clips are excluded. Head and torso have no saved speed samples.</Text>
+              <MovementBars rows={timelineModel.movements} available={false} scale={Math.min(width - 64, 440) / 338} />
+              <Text style={ui.small}>Movement counts and space maps are not stored per clip segment yet. Session history below is separate from the current edit.</Text>
+            </Card>
+          ) : <>
+            <BodyBalanceCard sessions={sessions} latest={motions[0]?.result} />
+            <TrackingMovesCard sessions={sessions} />
+          </>}
           <Card style={{ borderRadius: 16 }}>
             <Text style={ui.h3}>Space by session</Text>
             <Text style={ui.body}>
@@ -360,8 +390,9 @@ export default function AnalysisDetailScreen() {
       )}
       {category === 'layers' && (
         <>
-          <Card style={{ borderRadius: 16 }}>
-            <Text style={ui.h3}>Movement and layers</Text>
+          <LayerAlignmentCard expected={(data.extras?.timelines ?? []).filter(t => !scope || t.projectId === scope).length} results={scope ? (layerAnalyses[scope] ? [layerAnalyses[scope]] : []) : Object.values(layerAnalyses)} />
+          {!scope && <Card style={{ borderRadius: 16 }}>
+            <Text style={ui.h3}>Legacy volume correlation · practice history</Text>
             <Text style={ui.small}>Exploratory correlations from webcam samples and layer energy. Timing is approximate; correlation does not mean you followed an instrument.</Text>
             {sessions.find(item => item.musicMovement?.correlations.length)?.musicMovement?.correlations.slice(0, 4).map((item) => (
               <View key={`${item.part}-${item.stem}`} style={ui.between}>
@@ -375,8 +406,8 @@ export default function AnalysisDetailScreen() {
             {sessions.find(item => item.musicMovement?.sections.length)?.musicMovement?.sections.map((item) => (
               <Text key={`${item.start}-${item.end}`} style={ui.small}>{item.label} · {fmtTime(item.start)}–{fmtTime(item.end)} · speed {item.meanSpeed.toFixed(2)} · {item.samples} samples</Text>
             ))}
-          </Card>
-          <SectionTitle title="Layer insights" detail="Choreography focus and listening" />
+          </Card>}
+          <SectionTitle title="Layer insights" detail={scope ? 'Current timeline · all retained clips' : 'Choreography focus and listening'} />
           <Card style={{ borderRadius: 16 }}>
             <Text style={ui.h3}>Focus layers</Text>
             <Text style={ui.small}>
@@ -446,10 +477,9 @@ export default function AnalysisDetailScreen() {
             </Card>
           )}
           <Card style={{ borderRadius: 16 }}>
-            <Text style={ui.h3}>{detectedLayers !== null ? "Detected sound by layer" : "Enabled time by layer"}</Text>
+            <Text style={ui.h3}>{scope ? 'Supporting data · enabled layers' : detectedLayers !== null ? "Detected sound by layer" : "Enabled time by layer"}</Text>
             <Text style={ui.small}>
-              Share of detected signal time during practice when analysis is available; otherwise enabled time. Layers can play together; this does not
-              indicate choreography focus.
+              {scope ? 'Timestamped settings in retained video fragments, measured in original-song time (1×). This includes quiet passages and does not identify which instrument you followed.' : 'Share of detected signal time during practice when analysis is available; otherwise enabled time. Layers can play together; this does not indicate choreography focus.'}
             </Text>
             {layers.length ? (
               layers.slice(0, 6).map((item) => (

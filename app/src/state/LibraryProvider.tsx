@@ -1,3 +1,4 @@
+import { LayerAnalysisProvider } from '../analysis/LayerAnalysisProvider';
 import Constants from 'expo-constants';
 import { File, Paths } from 'expo-file-system';
 import {
@@ -244,6 +245,8 @@ export function LibraryProvider({ children }: PropsWithChildren) {
         sessions: d.sessions.filter((s) => s.projectId !== id),
         extras: {
           ...(d.extras ?? defaultExtras()),
+          layerRhythms: (d.extras?.layerRhythms ?? []).filter(r => r.projectId !== id),
+          decisionMusic: (d.extras?.decisionMusic ?? []).filter(r => r.projectId !== id),
           motions: (d.extras?.motions ?? []).filter((m) => m.projectId !== id),
           motifs: (d.extras?.motifs ?? []).filter((m) => m.projectId !== id),
           compositions: (d.extras?.compositions ?? []).filter((c) => c.projectId !== id),
@@ -319,6 +322,9 @@ export function LibraryProvider({ children }: PropsWithChildren) {
         joinedWeeks: [...new Set([...d.joinedWeeks, ...incoming.joinedWeeks])],
         extras: {
           ...(incoming.extras ?? defaultExtras()),
+          layerRhythms: [...(incoming.extras?.layerRhythms ?? []), ...(d.extras?.layerRhythms ?? []).filter(r => !(incoming.extras?.layerRhythms ?? []).some(n => n.projectId === r.projectId))],
+          decisionMusic: [...(incoming.extras?.decisionMusic ?? []), ...(d.extras?.decisionMusic ?? []).filter(r => !(incoming.extras?.decisionMusic ?? []).some(n => n.projectId === r.projectId))],
+          decisionFeedback: [...new Map([...(d.extras?.decisionFeedback ?? []), ...(incoming.extras?.decisionFeedback ?? [])].sort((a,b)=>a.at-b.at).map(f=>[f.id,f])).values()].slice(-500),
           badges: [...new Set([...(d.extras?.badges ?? []), ...(incoming.extras?.badges ?? [])])],
           posts: [
             ...(d.extras?.posts ?? []),
@@ -463,7 +469,7 @@ export function LibraryProvider({ children }: PropsWithChildren) {
         ),
       }}
     >
-      {children}
+      <LayerAnalysisProvider data={data}>{children}</LayerAnalysisProvider>
     </LibraryContext.Provider>
   );
 }

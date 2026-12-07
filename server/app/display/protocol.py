@@ -180,7 +180,7 @@ def parse_repetition(value):
     """Accept bounded similarity summaries only; joint trajectories stay on the client."""
     if not isinstance(value, dict) or set(value) != {"version", "method", "threshold", "windowCounts", "status", "matches"}:
         return None
-    if (value["version"], value["method"]) not in ((2, "normalized_2d_trajectory_dtw"), (3, "beat_aligned_kinematics_v3"), (4, METHOD)) or not is_fraction(value["threshold"]) or value["windowCounts"] != 4 or value["status"] not in ("waiting_for_beat", "collecting", "ready"):
+    if (value["version"], value["method"]) not in ((2, "normalized_2d_trajectory_dtw"), (3, "beat_aligned_kinematics_v3"), (4, "beat_aligned_kinematics_v4"), (5, METHOD)) or not is_fraction(value["threshold"]) or value["windowCounts"] != 4 or value["status"] not in ("waiting_for_beat", "collecting", "ready"):
         return None
     def number(x, limit):
         return type(x) in (int, float) and math.isfinite(x) and 0 <= x <= limit
@@ -218,13 +218,13 @@ def summarize_repetition(repetition):
             if not match["part"].startswith(prefix):
                 continue
             previous, current = match["previous"], match["current"]
-            key = (previous["start"], previous["end"], current["start"], current["end"])
+            key = (previous["start"], previous["end"], current["start"], current["end"], match["mirrored"] if repetition["version"] >= 5 else None)
             groups.setdefault(key, []).append(match)
         if not groups:
             return None
         group = max(groups.values(), key=lambda items: (len(items), items[0]["previous"]["end"]))
         mean = sum(item["similarity"] for item in group) / len(group)
-        return {"meanSimilarity": round(mean, 3), "threshold": 0.5, "similar": mean >= 0.5,
+        return {"meanSimilarity": round(mean, 3), "threshold": 0.5, "similar": (all(item["similarity"] >= .5 for item in group) if repetition["version"] >= 5 else mean >= .5),
                 "parts": [item["part"] for item in group],
                 "mirroredParts": [item["part"] for item in group if item["mirrored"]],
                 "previous": group[0]["previous"], "current": group[0]["current"]}

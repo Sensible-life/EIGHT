@@ -116,3 +116,22 @@ console.log('PASS: project and period filtering, explicit focus-layer counts and
  assert.equal(result.practiceEvents[0].type,'seek');
  assert.equal(result.movementSamples[0].parts.arm_l,.3);
 }
+
+{
+ const rhythm = {projectId:'p1',sourceKey:'alignment-v1-test',features:{version:1,method:'spectral_flux_onsets',stems:{bass:[{t:1.25,strength:.8}]}},beats:[{t:1,count:1,down:true}]};
+ const input = {...stored,extras:{...stored.extras,layerRhythms:[rhythm]}};
+ assert.equal(decodeLibrary(JSON.stringify(input),empty).extras.layerRhythms[0].features.stems.bass[0].t,1.25);
+ for (const bad of [{...rhythm,projectId:'missing'},{...rhythm,features:{...rhythm.features,stems:{bass:[{t:-1,strength:.8}]}}}]) {
+   assert.throws(()=>decodeLibrary(JSON.stringify({...input,extras:{...input.extras,layerRhythms:[bad]}}),empty));
+ }
+ assert.throws(()=>decodeLibrary(JSON.stringify({...input,extras:{...input.extras,layerRhythms:[rhythm,rhythm]}}),empty));
+ console.log('PASS: local rhythm features survive backup restore; malformed and duplicate entries rejected');
+}
+
+{
+ const rhythm={projectId:'p1',sourceKey:'contours',features:{version:1,method:'spectral_flux_onsets',stems:{piano:[]}},beats:[],envelope:{rate:10,stems:{piano:[.1,.4,.7]}}};
+ const input={...stored,extras:{...stored.extras,layerRhythms:[rhythm]}};
+ assert.equal(decodeLibrary(JSON.stringify(input),empty).extras.layerRhythms[0].envelope.stems.piano[1],.4);
+ assert.throws(()=>decodeLibrary(JSON.stringify({...input,extras:{...input.extras,layerRhythms:[{...rhythm,envelope:{rate:0,stems:{piano:[.4]}}}]}}),empty));
+ console.log('PASS: retained sound contours persist with validation');
+}

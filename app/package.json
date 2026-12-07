@@ -55,7 +55,7 @@
     "test:watch-mixer": "node scripts/test-watch-mixer.cjs",
     "test:upload": "node scripts/test-upload.cjs",
     "test:library": "node scripts/test-library.cjs",
-    "test:analysis": "node scripts/test-analysis.cjs",
+    "test:analysis": "node scripts/test-analysis.cjs && node scripts/test-recorded-usage.cjs && node scripts/test-timeline-layers.cjs && node scripts/test-display-timeline.cjs && node scripts/test-layer-alignment.cjs && node scripts/test-display-analysis.cjs && node scripts/test-layer-context.cjs && node scripts/test-study-display.cjs && node scripts/test-decision-context.cjs",
     "test:motion": "node scripts/test-motion.cjs",
     "models": "node scripts/download-models.cjs",
     "eas-build-post-install": "npm run models",

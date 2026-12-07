@@ -35,6 +35,7 @@ const message = (title: string, detail: string) => {
 
 export default function MusicLibraryScreen({ server, setServer, onOpen, compact = false }: Props) {
   const { width, fontScale } = useWindowDimensions();
+  const scale = Math.min(width, 560) / 402;
   const sideBySide = width >= 360 && fontScale <= 1.2;
   const [showSeparator, setShowSeparator] = useState(!compact);
   const [jobs, setJobs] = useState<Job[]>([]),
@@ -199,51 +200,14 @@ export default function MusicLibraryScreen({ server, setServer, onOpen, compact 
   return (
     <ScrollView
       style={s.root}
-      contentContainerStyle={s.content}
+      contentContainerStyle={[s.content, { paddingHorizontal: 32 * scale, paddingTop: 24 * scale }]}
       showsVerticalScrollIndicator={false}
     >
       {!compact && (
-        <>
-          <View style={s.top}>
-            <Text style={s.brand}>
-              LAYER<Text style={s.brandAccent}> / </Text>LAB
-            </Text>
-            <View style={s.badge}>
-              <View style={s.dot} />
-              <Text style={s.badgeText}>STEM MIXER</Text>
-            </View>
-          </View>
-          <View style={s.hero}>
-            <Text style={s.eyebrow}>LISTEN DIFFERENTLY</Text>
-            <Text style={s.title}>
-              Music,<Text style={{ color: C.accent }}>{'\n'}in layers.</Text>
-            </Text>
-            <Text style={s.subtitle}>Choose music and adjust each layer.</Text>
-            <View style={s.art}>
-              {['#D3B8F4', '#E6BE8E', '#D9F28B', '#9BCDB3'].map((color, row) => (
-                <View key={color} style={s.artRow}>
-                  <Text style={[s.artNumber, { color }]}>0{row + 1}</Text>
-                  <View style={s.artWave}>
-                    {Array.from({ length: 42 }, (_, i) => (
-                      <View
-                        key={i}
-                        style={{
-                          flex: 1,
-                          borderRadius: 2,
-                          backgroundColor: color,
-                          opacity: 0.7,
-                          height:
-                            3 +
-                            Math.abs(Math.sin(i * 0.63 + row * 2) * Math.cos(i * 0.19 + row)) * 23,
-                        }}
-                      />
-                    ))}
-                  </View>
-                </View>
-              ))}
-            </View>
-          </View>
-        </>
+        <View style={{ gap: 8 * scale, marginBottom: 24 * scale }}>
+          <Text style={[s.title, { fontSize: 22 * scale, lineHeight: 30 * scale }]}>Music library</Text>
+          <Text style={s.subtitle}>Import music or open separated layers.</Text>
+        </View>
       )}
       <View style={{ flexDirection: sideBySide ? 'row' : 'column', gap: 10 }}>
         <Pressable
@@ -501,37 +465,18 @@ export default function MusicLibraryScreen({ server, setServer, onOpen, compact 
           </Pressable>
         ))
       )}
-      <Text style={s.footer}>LESS NOISE. MORE YOU.</Text>
     </ScrollView>
   );
 }
 const s = StyleSheet.create({
-  root: { flex: 1, width: '100%', maxWidth: 760, alignSelf: 'center' },
+  root: { flex: 1, width: '100%', maxWidth: 760, alignSelf: 'center', backgroundColor: '#FFF' },
   content: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 28 },
-  top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  brand: { color: C.text, fontSize: 15, letterSpacing: 2, fontFamily: 'SpaceGrotesk_600SemiBold' },
-  brandAccent: { color: C.accent },
-  badge: { flexDirection: 'row', gap: 5, alignItems: 'center' },
-  badgeText: { color: C.dim, fontSize: 8, letterSpacing: 1.2 },
-  dot: { width: 4, height: 4, borderRadius: 2, backgroundColor: C.accent },
-  hero: { paddingTop: 42, paddingBottom: 28 },
-  eyebrow: { color: C.dim, fontSize: 9, letterSpacing: 2, marginBottom: 16 },
-  title: {
-    color: C.text,
-    fontSize: 48,
-    lineHeight: 58,
-    fontFamily: 'SpaceGrotesk_600SemiBold',
-    letterSpacing: -2.4,
-  },
-  subtitle: { color: C.sub, fontSize: 13, lineHeight: 22, marginTop: 14 },
-  art: { marginTop: 24, gap: 7 },
-  artRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  artNumber: { fontSize: 8, letterSpacing: 1 },
-  artWave: { flex: 1, height: 24, flexDirection: 'row', gap: 3, alignItems: 'center' },
+  title: { color: C.text, fontFamily: 'SpaceGrotesk_500Medium' },
+  subtitle: { color: C.sub, fontSize: 14, lineHeight: 22, fontFamily: 'Manrope-Regular' },
   choice: {
     flex: 1,
     backgroundColor: C.card,
-    borderRadius: 18,
+    borderRadius: 16,
     padding: 16,
     minHeight: 134,
     borderWidth: 1,
@@ -549,13 +494,13 @@ const s = StyleSheet.create({
   },
   importCard: {
     backgroundColor: C.card,
-    borderRadius: 20,
+    borderRadius: 16,
     padding: 20,
     borderWidth: 1,
     borderColor: C.line,
   },
   importTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  importTitle: { color: C.text, fontSize: 16, fontFamily: 'SpaceGrotesk_600SemiBold' },
+  importTitle: { color: C.text, fontSize: 16, fontFamily: 'Manrope-SemiBold' },
   folder: { color: C.accent, fontSize: 22 },
   small: { color: C.dim, fontSize: 11, lineHeight: 18, marginTop: 5 },
   primary: {
@@ -565,7 +510,7 @@ const s = StyleSheet.create({
     alignItems: 'center',
     marginTop: 18,
   },
-  primaryText: { color: C.bg, fontSize: 14, fontFamily: 'SpaceGrotesk_600SemiBold' },
+  primaryText: { color: C.bg, fontSize: 14, fontFamily: 'Manrope-SemiBold' },
   sectionHead: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -573,10 +518,10 @@ const s = StyleSheet.create({
     marginTop: 20,
     marginBottom: 10,
   },
-  section: { color: C.text, fontSize: 16, fontFamily: 'SpaceGrotesk_600SemiBold' },
+  section: { color: C.text, fontSize: 20, fontFamily: 'SpaceGrotesk_500Medium' },
   settings: { padding: 8 },
   settingsText: { color: C.sub, fontSize: 10 },
-  card: { backgroundColor: C.card, borderRadius: 18, padding: 16 },
+  card: { backgroundColor: C.card, borderRadius: 16, padding: 16 },
   setup: { marginBottom: 16 },
   label: { color: C.dim, fontSize: 10, marginBottom: 7 },
   row: { flexDirection: 'row', gap: 8 },
@@ -600,7 +545,7 @@ const s = StyleSheet.create({
   },
   chipOn: { borderColor: C.accent, backgroundColor: C.cardHi },
   modeOn: { borderColor: C.sub },
-  chipText: { color: C.sub, fontSize: 12, fontFamily: 'SpaceGrotesk_600SemiBold' },
+  chipText: { color: C.sub, fontSize: 12, fontFamily: 'Manrope-SemiBold' },
   chipHint: { color: C.dim, fontSize: 9, marginTop: 5 },
   notice: { color: C.dim, fontSize: 10, lineHeight: 16, marginTop: 14 },
   upload: {
@@ -611,7 +556,7 @@ const s = StyleSheet.create({
     paddingVertical: 14,
     marginTop: 14,
   },
-  uploadText: { color: C.accent, fontSize: 12, fontFamily: 'SpaceGrotesk_600SemiBold' },
+  uploadText: { color: C.accent, fontSize: 12, fontFamily: 'Manrope-SemiBold' },
   connection: { color: C.dim, textAlign: 'center', fontSize: 9, marginTop: 10 },
   selection: { marginTop: 18 },
   selectionHead: {
@@ -659,7 +604,7 @@ const s = StyleSheet.create({
     alignItems: 'center',
   },
   jobIconText: { color: C.accent, fontSize: 25 },
-  jobName: { color: C.text, fontSize: 14, fontFamily: 'SpaceGrotesk_600SemiBold' },
+  jobName: { color: C.text, fontSize: 14, fontFamily: 'Manrope-SemiBold' },
   jobMeta: { color: C.dim, fontSize: 10, marginTop: 5 },
   arrow: { color: C.sub, fontSize: 20 },
   progressTrack: { height: 3, borderRadius: 2, backgroundColor: C.line, marginTop: 8 },

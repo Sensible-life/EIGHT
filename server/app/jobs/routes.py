@@ -127,6 +127,9 @@ def get_analysis(jid: str):
     if not p.exists():
         raise HTTPException(404, "analysis not ready")
     data = json.loads(p.read_text())
+    rhythm_cache = p.parent / "layer-rhythm.json"
+    if rhythm_cache.is_file():
+        data["layerRhythm"] = json.loads(rhythm_cache.read_text())
     mood = data.get("mood")
     if (isinstance(mood, dict) and mood.get("status") == "ready"
             and mood.get("model") == "laion/larger_clap_music"

@@ -1,11 +1,30 @@
-import type { MotionWindow } from './repetition';
+import type { RepeatMatch, MotionWindow } from './repetition';
 
-export const MOTION_SIMILARITY_METHOD = 'beat_aligned_kinematics_v4';
+export const MOTION_SIMILARITY_METHOD = 'beat_aligned_kinematics_v5';
 export type CountComparison = {
   count: number; sample: number; phase: number; pose: number; framePose: number; motion: number; score: number;
   currentMusic: number; previousMusic: number;
 };
 export type MotionComparison = { score: number; mirrored: boolean; posture: number; counts: CountComparison[] };
+export type LimbPair = { current: MotionWindow; previous: MotionWindow; comparison: MotionComparison };
+/** One coherent side mapping for the SAME two four-count windows. Never cherry-pick a different
+ * reference or reflection for each limb. A bilateral claim is limited by its weaker limb. */
+export function compareMotionGroup(current: MotionWindow[], previous: MotionWindow[]): { score: number; mirrored: boolean; pairs: LimbPair[] } | null {
+  const plans = [false, true].map(mirrored => {
+    const pairs: LimbPair[] = [];
+    for (const w of current) {
+      const part = mirrored ? w.part.slice(0, -1) + (w.part.endsWith('l') ? 'r' : 'l') : w.part;
+      const old = previous.find(p => p.part === part);
+      if (!old) continue;
+      const comparison = motionWindowSimilarity(w, old);
+      if (!comparison) return null;
+      pairs.push({ current: w, previous: old, comparison });
+    }
+    return pairs.length ? { mirrored, pairs, score: Math.min(...pairs.map(p => p.comparison.score)) } : null;
+  }).filter((p): p is NonNullable<typeof p> => p !== null);
+  plans.sort((a,b) => b.pairs.length-a.pairs.length || b.score-a.score || Number(a.mirrored)-Number(b.mirrored));
+  return plans[0] ?? null;
+}
 const mean = (xs: number[]) => xs.reduce((a,b)=>a+b,0)/xs.length;
 const rms = (xs: number[]) => Math.sqrt(mean(xs.map(x=>x*x)));
 const clamp = (x:number) => Math.max(0,Math.min(1,x));
@@ -87,4 +106,8 @@ export function motionWindowSimilarity(current: MotionWindow, previous: MotionWi
   const weakest=Math.min(...counts.map(c=>c.score));
   const score=average * Math.sqrt(weakest);
   return {score:clamp(score),mirrored,posture:1-mean(poses),counts};
+}
+
+export function repetitionRelation(score: number, amplitudeRatio: number): RepeatMatch['relation'] {
+  return score >= .5 ? (amplitudeRatio < .75 || amplitudeRatio > 1.33 ? 'variation_candidate' : 'same_candidate') : 'different';
 }
