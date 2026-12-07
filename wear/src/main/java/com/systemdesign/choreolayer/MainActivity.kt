@@ -83,6 +83,11 @@ class MainActivity : Activity(), MessageClient.RpcService {
 
     }
 
+    @Deprecated("Uses the Activity back callback for the existing native watch shell")
+    override fun onBackPressed() {
+        if (!mixerPanel.back()) super.onBackPressed()
+    }
+
     override fun onResume() {
         super.onResume()
         accepting = true

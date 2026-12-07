@@ -1,6 +1,6 @@
-import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { Text } from '../components/ui/text';
 import { Icon, type IconName } from '../components/ui/icon';
 import { Empty } from '../components/shared/EmptyState';
@@ -37,7 +37,7 @@ const NO_CLIPS: TimelineClip[] = [];
 const FRAME = 1 / 30;
 const MAX_HISTORY = 50;
 
-function ToolButton({ label, onPress, disabled }: { icon: IconName; label: string; onPress: () => void; disabled?: boolean }) {
+function ToolButton({ icon, label, onPress, disabled }: { icon: IconName; label: string; onPress: () => void; disabled?: boolean }) {
   return (
     <Pressable
       accessibilityRole="button"
@@ -46,6 +46,7 @@ function ToolButton({ label, onPress, disabled }: { icon: IconName; label: strin
       onPress={onPress}
       style={{ flex: 1, minWidth: 64, borderWidth:1,borderColor:E.line,borderRadius:14, minHeight: 54, alignItems: 'center', justifyContent: 'center', gap: 5, opacity: disabled ? 0.35 : 1 }}
     >
+      <Icon name={icon} color={E.accent} size={22} />
       <Text style={{ color: E.accent, fontFamily:'Manrope-Regular',fontSize: 14 }}>{label}</Text>
     </Pressable>
   );
@@ -97,6 +98,22 @@ export default function ChoreographyEditorScreen() {
   const timeRef = useRef(0);
   const pendingTime = useRef<number | null>(null);
   const frame = useRef<number | null>(null);
+  const suspendPreview = useCallback(() => {
+    const p = player.current;
+    if (p) {
+      void p.pause();
+      timeRef.current = p.position;
+      setTime(p.position);
+    }
+    setPlaying(false);
+  }, []);
+  useFocusEffect(useCallback(() => suspendPreview, [suspendPreview]));
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', state => {
+      if (state !== 'active') suspendPreview();
+    });
+    return () => subscription.remove();
+  }, [suspendPreview]);
 
   // ── Music: the audio layer under the videos ──
   const filesKey = JSON.stringify(project?.job.files ?? {});

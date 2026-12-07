@@ -7,6 +7,8 @@ export const Page = ({ children }: PropsWithChildren) => {
   const { width, fontScale } = useWindowDimensions();
   return (
     <ScrollView
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
       showsVerticalScrollIndicator={false}
       contentContainerStyle={[
         ui.page,

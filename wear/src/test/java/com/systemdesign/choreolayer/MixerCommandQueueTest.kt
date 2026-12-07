@@ -56,8 +56,28 @@ class MixerCommandQueueTest {
         queue.enqueueTransport("session-a", "invalid")
         repeat(10) { queue.enqueueTransport("session-a", "play") }
         queue.enqueueTransport("session-a", "loopA")
-        assertEquals(listOf("play", "loopA"), queue.drainFor("session-a").map { it["transportAction"] })
+        assertEquals(
+            listOf("play", "loopA"),
+            queue.drainFor("session-a").map { it["transportAction"] },
+        )
         queue.enqueueTransport("session-a", "loopB")
+        assertTrue(queue.drainFor("session-b").isEmpty())
+    }
+
+    @Test
+    fun reviewCommandsKeepTakeIdentityAndRejectStaleSessions() {
+        val queue = connected()
+        queue.enqueueReview("old-session", "take-a", "save")
+        queue.enqueueReview("session-a", "", "save")
+        queue.enqueueReview("session-a", "take-a", "invalid")
+        repeat(10) { queue.enqueueReview("session-a", "take-a", "retake") }
+        queue.enqueueReview("session-a", "take-b", "save")
+        val commands = queue.drainFor("session-a")
+        assertEquals(2, commands.size)
+        assertEquals("take-a", commands[0]["takeId"])
+        assertEquals("retake", commands[0]["reviewAction"])
+        assertEquals("take-b", commands[1]["takeId"])
+        queue.enqueueTransport("session-a", "rate")
         assertTrue(queue.drainFor("session-b").isEmpty())
     }
 

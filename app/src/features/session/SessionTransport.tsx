@@ -34,7 +34,6 @@ export function SessionTransport({
   pointA, onPointA: setPointA, onRecord, recordLabel,
   capturePhase,
   recordElapsed,
-  recordingVideo,
   pos,
   duration,
   playing,
@@ -50,6 +49,7 @@ export function SessionTransport({
 }: Props) {
   const scale=useWorkspaceScale();
   const C={...workspaceColors,accent:workspaceColors.purple,line:"#E7E7E7",cardHi:workspaceColors.pale};
+  const controlsLocked = capturePhase !== 'idle' || transportBusy;
   const [ratesOpen,setRatesOpen]=useState(false);
   const [loopNotice, setLoopNotice] = useState('');
   return (
@@ -70,11 +70,11 @@ export function SessionTransport({
               : 'Finishing the take…'}
         </Text>
       )}
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 6 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6, flexWrap: 'wrap' }}>
         <Text style={{flex:1,fontFamily:'Manrope-Regular',fontSize:16*scale}}>Loop</Text>
         <Pressable
           accessibilityRole="button"
-          disabled={recordingVideo || transportBusy}
+          disabled={controlsLocked}
           style={s.reset}
           onPress={() => {
             setPointA(pos);
@@ -85,7 +85,7 @@ export function SessionTransport({
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          disabled={recordingVideo || transportBusy || pointA === null}
+          disabled={controlsLocked || pointA === null}
           style={s.reset}
           onPress={() => {
             if (pointA === null) return;
@@ -107,7 +107,7 @@ export function SessionTransport({
         {(loopRange || pointA !== null) && (
           <Pressable
             accessibilityRole="button"
-            disabled={recordingVideo || transportBusy}
+            disabled={controlsLocked}
             onPress={() =>
               void onLoopChange(null).then(() => {
                 setPointA(null);
@@ -120,21 +120,21 @@ export function SessionTransport({
         )}
       </View>
       {!!loopNotice && <Text style={s.small}>{loopNotice}</Text>}
-      {ratesOpen && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+      {ratesOpen && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4, flexWrap: 'wrap' }}>
         <Text style={s.time}>Speed</Text>
         {[0.5, 0.75, 1, 1.25, 1.5].map((rate) => (
           <Pressable
             accessibilityRole="button"
-            accessibilityState={{ selected: playbackRate === rate, disabled: recordingVideo }}
-            disabled={recordingVideo || transportBusy}
+            accessibilityState={{ selected: playbackRate === rate, disabled: controlsLocked }}
+            disabled={controlsLocked}
             key={rate}
-            onPress={() => void onRateChange(rate)}
+            onPress={() => void onRateChange(rate).then(() => setRatesOpen(false))}
             style={{
               paddingHorizontal: 9,
               paddingVertical: 6,
               borderRadius: 10,
               backgroundColor: playbackRate === rate ? C.cardHi : 'transparent',
-              opacity: recordingVideo ? 0.5 : 1,
+              opacity: controlsLocked ? 0.5 : 1,
             }}
           >
             <Text style={{ color: playbackRate === rate ? C.accent : C.sub, fontSize: 11 }}>
@@ -149,7 +149,7 @@ export function SessionTransport({
       </View>
       <Slider
         accessibilityLabel={'Playback position'}
-        disabled={recordingVideo}
+        disabled={controlsLocked}
         style={s.seekSlider}
         minimumValue={0}
         maximumValue={duration || 1}
@@ -165,9 +165,9 @@ export function SessionTransport({
         }}
       />
       <View style={{flexDirection:'row',alignItems:'center',justifyContent:'center',gap:20*scale,paddingVertical:10*scale}}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back 5 seconds" disabled={transportBusy||recordingVideo} onPress={()=>void onSeek(Math.max(0,pos-5))} style={{padding:10}}><Icon name="play-back" color={C.accent} size={28*scale}/></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back 5 seconds" disabled={controlsLocked} onPress={()=>void onSeek(Math.max(0,pos-5))} style={{padding:10}}><Icon name="play-back" color={C.accent} size={28*scale}/></Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel={playing?'Pause':'Play'} disabled={transportBusy || capturePhase==='starting' || capturePhase==='stopping'} onPress={()=>void onTogglePlay()} style={{padding:10}}><Icon name={playing?'pause':'play'} color={C.accent} size={34*scale}/></Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="Forward 5 seconds" disabled={transportBusy||recordingVideo} onPress={()=>void onSeek(Math.min(duration,pos+5))} style={{padding:10}}><Icon name="play-forward" color={C.accent} size={28*scale}/></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Forward 5 seconds" disabled={controlsLocked} onPress={()=>void onSeek(Math.min(duration,pos+5))} style={{padding:10}}><Icon name="play-forward" color={C.accent} size={28*scale}/></Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="Playback speed" onPress={()=>setRatesOpen(v=>!v)} style={{backgroundColor:C.cardHi,borderRadius:16,padding:8}}><Text style={{color:C.accent,fontSize:12}}>{playbackRate}×</Text></Pressable>
       </View>
       <Pressable accessibilityRole="button" disabled={transportBusy||capturePhase==='starting'||capturePhase==='stopping'} onPress={onRecord} style={{backgroundColor:capturePhase==='recording'?'#C63955':C.accent,borderRadius:16*scale,minHeight:56*scale,flexDirection:'row',gap:12,alignItems:'center',justifyContent:'center'}}>

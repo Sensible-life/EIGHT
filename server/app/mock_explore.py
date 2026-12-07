@@ -1,5 +1,6 @@
 """Local development-only reference videos."""
 
+import json
 from hashlib import sha256
 from pathlib import Path
 from fastapi import APIRouter, HTTPException
@@ -28,9 +29,29 @@ def video_id(path: Path):
 
 @router.get("")
 def list_videos():
-    return [
-        {"id": video_id(p), "title": p.stem.replace("_", " ").replace("-", " ")} for p in videos()
-    ]
+    # Optional mock metadata adds searchable tags/authors without inventing creator identities.
+    metadata = {}
+    manifest = VIDEO_DIR / "metadata.json"
+    try:
+        if manifest.is_file() and not manifest.is_symlink() and manifest.stat().st_size <= 1_000_000:
+            parsed = json.loads(manifest.read_text(encoding="utf-8"))
+            if isinstance(parsed, dict):
+                metadata = parsed
+    except (OSError, ValueError):
+        pass
+    result = []
+    for path in videos():
+        extra = metadata.get(path.name, {})
+        if not isinstance(extra, dict):
+            extra = {}
+        item = {"id": video_id(path), "title": path.stem.replace("_", " ").replace("-", " ")}
+        for field in ("title", "creator"):
+            if isinstance(extra.get(field), str) and extra[field].strip():
+                item[field] = extra[field].strip()[:200]
+        if isinstance(extra.get("tags"), list):
+            item["tags"] = [tag.strip().lstrip("#")[:50] for tag in extra["tags"][:20] if isinstance(tag, str) and tag.strip()]
+        result.append(item)
+    return result
 
 
 @router.get("/{item_id}")

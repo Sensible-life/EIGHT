@@ -1,3 +1,6 @@
+import type { PracticeRestore } from '../features/session/takeReview';
+import { useLibrary } from '../state/LibraryProvider';
+import { WatchTakePreview, type TakePreviewHandle } from '../features/watch/WatchTakePreview';
 import { CompactLayerMixer } from '../features/session/CompactLayerMixer';
 import { useWorkspaceScale } from '../features/workspace/design';
 import { fourCountWindows } from '../tracking/fourCount';
@@ -71,6 +74,12 @@ export default function PlayerScreen({
   onSaveVideo,
   onRemoveVideo,
 }: Props) {
+  const { data: library } = useLibrary();
+  const [dismissedReview, setDismissedReview] = useState('');
+  const [watchPreview, setWatchPreview] = useState<{ id: string; playing: boolean; position: number; restore: PracticeRestore } | null>(null);
+  const previewHandle = useRef<TakePreviewHandle>(null);
+  const reviewActive = useRef(false);
+  const updateWatchPreview = useCallback((position: number, playing: boolean) => setWatchPreview(previous => previous && (previous.position !== position || previous.playing !== playing) ? { ...previous, position, playing } : previous), []);
   const { ensureWatch } = useDevice();
   useEffect(() => {
     void ensureWatch();
@@ -195,6 +204,9 @@ export default function PlayerScreen({
       if (latest.current.duration > 0) onSnapshot?.(withTracking(tracking, { ...latest.current, ...(analysis && movementSamples.current.length ? { musicMovement: musicMovement(movementSamples.current, mixHistory.current, analysis) } : {}) }));
     },
   });
+  const selectedReviewTake = takes.find(take => take.id === watchPreview?.id) ?? takes[0];
+  const reviewTake = capturePhase === 'idle' && (watchPreview || selectedReviewTake?.id !== dismissedReview) && selectedReviewTake?.status !== 'recording' ? selectedReviewTake : null;
+  const reviewMotif = library.extras?.motifs.find(m => m.id === reviewTake?.motifId);
   const [composition, setComposition] = useState(initial?.composition);
   const lastPosition = useRef<number | null>(null),
     switchingRange = useRef(false);
@@ -210,6 +222,7 @@ export default function PlayerScreen({
         p.onError = (error) => { if (alive) { setError(displayMessage(error)); setPlaying(false); } };
         p.onEnded = () => {
           if (alive) {
+            if (reviewActive.current) return;
             setPlaying(false);
             setPos(0);
           }
@@ -408,7 +421,7 @@ export default function PlayerScreen({
       if (state !== 'active') {
         player.current?.pause();
         setPlaying(false);
-        if (player.current) setPos(player.current.position);
+        if (player.current && !reviewActive.current) setPos(player.current.position);
         if (latest.current.duration > 0) onSnapshot?.(withTracking(tracking, { ...latest.current, ...(analysis && movementSamples.current.length ? { musicMovement: musicMovement(movementSamples.current, mixHistory.current, analysis) } : {}) }));
       }
     });
@@ -418,7 +431,7 @@ export default function PlayerScreen({
     setMix((value) => ({ ...value, [stem]: { ...value[stem], ...changes } }));
   const perform = async (action: (p: StemPlayer) => Promise<void> | void) => {
     const p = player.current;
-    if (!p || transportLock.current) return;
+    if (!p || transportLock.current || reviewActive.current) return;
     transportLock.current = true;
     setTransportBusy(true);
     try {
@@ -431,6 +444,26 @@ export default function PlayerScreen({
       transportLock.current = false;
       setTransportBusy(false);
     }
+  };
+  const closeReview = async () => {
+    if (!reviewActive.current && !watchPreview) return;
+    try {
+      await previewHandle.current?.close();
+      if (watchPreview) setPos(watchPreview.restore.position);
+    } catch (e) { setError(displayMessage(e)); }
+    finally { reviewActive.current = false; setWatchPreview(null); setPlaying(false); }
+  };
+  const openReview = async (id: string) => {
+    const take = takes.find(item => item.id === id);
+    const motif = library.extras?.motifs.find(item => item.id === take?.motifId);
+    if (!motif?.video || transportLock.current || capturePhase !== 'idle') return;
+    if (watchPreview?.id === id) { setWatchPreview(previous => previous ? {...previous,playing:true} : null); return; }
+    await perform(async p => {
+      const restore: PracticeRestore = {position:p.position,rate:p.playbackRate,loop:loopRange,mix,master};
+      await p.pause();
+      reviewActive.current = true;
+      setWatchPreview({id,playing:true,position:0,restore});
+    });
   };
   const [watchLoopA, setWatchLoopA] = useState<number | null>(null);
   const seek = (time: number) => {
@@ -608,9 +641,11 @@ export default function PlayerScreen({
           </View>
         }
         <DisplaySuggestion proposal={displayProposal} onResolve={resolveSuggestion} />
+        {reviewMotif && loadedPlayer && watchPreview && watchPreview.id === reviewTake?.id && <WatchTakePreview ref={previewHandle} key={reviewMotif.id} motif={reviewMotif} audio={loadedPlayer} restore={watchPreview.restore} playing={watchPreview.playing} onProgress={updateWatchPreview} onClose={()=>void closeReview()} onToggle={()=>setWatchPreview(previous=>previous ? {...previous,playing:!previous.playing} : null)} />}
         <TakeList
           takes={takes}
           onRetry={retryTake}
+          onReview={capturePhase === 'idle' ? (id) => { void openReview(id); } : undefined}
           onRemove={(id) => {
             const item = takes.find((t) => t.id === id);
             logPractice('discard', { take: id, ...(item?.start != null && item.end != null ? { start: item.start, end: item.end } : {}) });
@@ -680,15 +715,37 @@ export default function PlayerScreen({
           <View style={showWatch ? undefined : s.hidden}>
             {loadedPlayer && (
               <WatchMixerCard
-                transport={{playing,position:pos,duration,busy:transportBusy || capturePhase === 'starting' || capturePhase === 'stopping',loop:loopRange,loopA:watchLoopA}}
+                transport={{title:name,rate:playbackRate,playing,position:pos,duration,busy:!!watchPreview || transportBusy || capturePhase === 'starting' || capturePhase === 'stopping',loop:loopRange,loopA:watchLoopA}}
+                capture={{phase:capturePhase,elapsed:recordElapsed,review:reviewTake ? {id:reviewTake.id,status:reviewTake.status,duration:reviewTake.duration ?? Math.max(0,(reviewTake.end ?? 0)-(reviewTake.start ?? 0)),position:watchPreview?.id === reviewTake.id ? watchPreview.position : 0,playing:watchPreview?.id === reviewTake.id && watchPreview.playing} : null}}
+                onReview={(id, action) => {
+                  if (id !== reviewTake?.id || capturePhase !== 'idle') return;
+                  if (action === 'save') {
+                    if (reviewTake.status === 'failed' && reviewTake.canRetry) retryTake(id);
+                    else if (reviewTake.status === 'saved') { void closeReview().then(()=>setDismissedReview(id)); }
+                  }
+                  if (action === 'retake' && !transportLock.current) {
+                    const start = reviewTake.start ?? pos;
+                    void closeReview().then(() => {
+                      setDismissedReview(id); logPractice('discard', {take:id}); removeTake(id);
+                      setTab('camera');
+                      return perform(async p => { await p.seek(start); await playMusic(p); requestRecord(); });
+                    });
+                  }
+                  if ((action === 'play' || action === 'pause') && reviewTake.status === 'saved' && reviewMotif?.video) {
+                    setTab('camera');
+                    if (action === 'pause') setWatchPreview(previous => previous ? {...previous,playing:false} : null);
+                    else void openReview(id);
+                  }
+                }}
                 onTransport={(action) => {
-                  if (transportLock.current || capturePhase === 'starting' || capturePhase === 'stopping') return;
+                  if (reviewActive.current || transportLock.current || capturePhase === 'starting' || capturePhase === 'stopping') return;
                   if (action === 'loopA' && !recordingVideo) { setWatchLoopA(player.current?.position ?? pos); return; }
                   if (action === 'back' || action === 'forward') {
                     if (recordingVideo) return;
                     void seek(Math.max(0,Math.min(duration,(player.current?.position ?? pos)+(action === 'back' ? -5 : 5)))); return;
                   }
                   void perform(async p => {
+                    if (action === 'rate' && !recordingVideo) { const rates = [.5,.75,1,1.25,1.5]; const next = rates[(rates.indexOf(p.playbackRate)+1)%rates.length]; await p.setPlaybackRate(next); setPlaybackRate(p.playbackRate); }
                     if (action === 'play' && !p.playing) await playMusic(p);
                     if (action === 'pause' && p.playing) { if (capturePhase === 'recording') requestRecord(); await p.pause(); }
                     if (action === 'clearLoop' && !recordingVideo) { await p.setLoop(null); setLoopRange(null); setWatchLoopA(null); logPractice('loop',{value:'clear'}); }
@@ -702,13 +759,14 @@ export default function PlayerScreen({
                 suggestion={displayProposal ?? suggestion}
                 notifySuggestion={displayProposal?.kind === 'help'}
                 recordAvailable={
-                  !!onSaveVideo &&
+                  !!onSaveVideo && !watchPreview &&
                   (capturePhase === 'idle' || capturePhase === 'recording')
                 }
                 recording={capturePhase === 'recording'}
-                onRecord={()=>{setTab('camera');requestRecord();}}
+                onRecord={()=>{setWatchPreview(null);setTab('camera');if(capturePhase === 'recording') requestRecord(); else if(!transportLock.current) void perform(async p => { await playMusic(p); requestRecord(); });}}
                 onSuggestion={resolveSuggestion}
                 onCommands={(commands) => {
+                  if (reviewActive.current) return;
                   setMix((previous) => applyWatchMixerCommands(previous, commands));
                   setMaster((previous) => applyWatchMasterCommands(previous, commands));
                 }}

@@ -58,9 +58,39 @@ internal class MixerCommandQueue {
 
     @Synchronized
     fun enqueueTransport(expectedSession: String, action: String) {
-        if (session != expectedSession || action !in listOf("play", "pause", "back", "forward", "loopA", "loopB", "clearLoop")) return
+        if (
+            session != expectedSession ||
+                action !in
+                    listOf(
+                        "play",
+                        "pause",
+                        "back",
+                        "forward",
+                        "loopA",
+                        "loopB",
+                        "clearLoop",
+                        "rate",
+                    )
+        )
+            return
         if (pending.any { it["transportAction"] == action }) return
-        if (pending.size < 100) pending.add(mapOf("session" to session, "transportAction" to action))
+        if (pending.size < 100)
+            pending.add(mapOf("session" to session, "transportAction" to action))
+    }
+
+    @Synchronized
+    fun enqueueReview(expectedSession: String, take: String, action: String) {
+        if (
+            session != expectedSession ||
+                take.isBlank() ||
+                action !in listOf("play", "pause", "save", "retake")
+        )
+            return
+        if (
+            pending.none { it["takeId"] == take && it["reviewAction"] == action } &&
+                pending.size < 100
+        )
+            pending.add(mapOf("session" to session, "takeId" to take, "reviewAction" to action))
     }
 
     @Synchronized

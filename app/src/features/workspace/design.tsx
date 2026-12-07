@@ -7,7 +7,7 @@ export function useWorkspaceScale() { const { width } = useWindowDimensions(); r
 export function WorkspacePage({ children, footer }: PropsWithChildren<{ footer?: ReactNode }>) {
   const scale = useWorkspaceScale();
   return <View style={{ flex: 1, backgroundColor: '#FFF' }}>
-    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 32 * scale, paddingVertical: 24 * scale, gap: 24 * scale }}>{children}</ScrollView>
+    <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 32 * scale, paddingVertical: 24 * scale, gap: 24 * scale }}>{children}</ScrollView>
     {footer && <View style={{ paddingHorizontal: 32 * scale, paddingBottom: 24 * scale, paddingTop: 8 * scale }}>{footer}</View>}
   </View>;
 }

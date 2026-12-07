@@ -17,7 +17,7 @@ export default function WorkspaceScreen() {
   return <WorkspacePage>
     <WorkspaceButton title="Start a new project" secondary onPress={() => router.push('/new-session')} />
     {projects.length ? <>
-      <Pressable accessibilityRole="button" accessibilityLabel="Sort projects" accessibilityState={{ expanded: sorting }} onPress={() => setSorting(!sorting)} style={{ flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 8 * scale, minHeight: 24 * scale }}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Sort projects" accessibilityState={{ expanded: sorting }} onPress={() => setSorting(!sorting)} style={{ flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 8 * scale, minHeight: 44 }}>
         <Text style={[ws.body, { fontSize: 16 * scale }]}>{sort === 'recent' ? 'Recently Edited' : 'Project name'}</Text><WorkspaceAsset name="sort" scale={scale} />
       </Pressable>
       {sorting && <View style={{ alignItems: 'flex-end' }}>{(['recent', 'name'] as const).map(value => <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: value === sort }} onPress={() => { setSort(value); setSorting(false); }} style={{ minHeight: 44, justifyContent: 'center' }}><Text style={ws.body}>{value === 'recent' ? 'Recently Edited' : 'Project name'}</Text></Pressable>)}</View>}

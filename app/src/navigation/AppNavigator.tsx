@@ -3,7 +3,7 @@ import { SpaceGrotesk_300Light } from '@expo-google-fonts/space-grotesk/300Light
 import { SpaceGrotesk_500Medium } from '@expo-google-fonts/space-grotesk/500Medium';
 import { SpaceGrotesk_600SemiBold } from '@expo-google-fonts/space-grotesk/600SemiBold';
 import { useFonts } from 'expo-font';
-import { usePathname } from 'expo-router';
+import { usePathname, useGlobalSearchParams } from 'expo-router';
 import { Stack, type StackNavigationOptions } from 'expo-router/js-stack';
 import { StatusBar } from 'expo-status-bar';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
@@ -74,7 +74,8 @@ export default function AppNavigator() {
 function Frame({ options }: { options: (tabSwitch: boolean) => StackNavigationOptions }) {
   const path = usePathname();
   // Missions keep their immersive dark surface; editor and practice use the workspace palette.
-  const immersive = path === '/mission';
+  const { view } = useGlobalSearchParams<{ view?: string }>();
+  const immersive = path === '/explore' || (path === '/mission' && view === 'explore');
   const tabNavigation = useRef<((path: string) => void) | null>(null);
   return (
     <TabNavigation.Provider value={tabNavigation}>
@@ -84,7 +85,7 @@ function Frame({ options }: { options: (tabSwitch: boolean) => StackNavigationOp
           <View style={s.stack}>
             <ScreenStack options={options} />
           </View>
-          {!['/session', '/new-session', '/choose-music', '/editor','/project'].includes(path) && (
+          {!immersive && !['/session', '/new-session', '/choose-music', '/editor','/project'].includes(path) && (
             <BottomNavigation
               path={path}
               onSelectTab={(target) => tabNavigation.current?.(target)}

@@ -36,7 +36,7 @@ export function ScreenShell({
   );
   return (
     <View style={s.screen}>
-      {!['/session','/editor','/project'].includes(path) && <AppHeader path={path} id={id} immersive={immersive} canGoBack={canGoBack} onBack={onBack} />}
+      {!['/session','/editor','/project','/mission','/explore'].includes(path) && <AppHeader path={path} id={id} immersive={immersive} canGoBack={canGoBack} onBack={onBack} />}
       <View pointerEvents="box-none" style={{ zIndex: 0, flex: 1 }}>
         {!!storageError && <Text style={s.warning}>{storageError}</Text>}
         <View
