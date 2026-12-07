@@ -1,5 +1,5 @@
 import { $, design, numbers } from './dom.js';
-import { DESIGN_TILT, EFFECT_DEFAULTS, targetTilt } from './character-math.js';
+import { DESIGN_TILT, EFFECT_DEFAULTS, targetTilt, NECK_STIFFNESS, tipStiffness } from './character-math.js';
 
 // The character: a droplet ghost that circles the 8 on two canvases, one behind the 8 (the far half of its orbit) and
 // one in front (the near half). Ported from the settled mockup (docs/superpowers/specs/2026-12-07-display-character-panel/
@@ -204,12 +204,21 @@ export function createCharacter({ onSettled }) {
   const [CX, CY, RX, RY, , PERIOD] = numbers('--orbit');
   const HOME = numbers('--orbit-home')[0];
   const SPEED = TURN / PERIOD;
+  // (a value missing from display.css keeps the v12 design's motion)
   const stretchGain = value('--character-stretch', 1),
+    squashGain = value('--character-squash', 1),
     maxSwing = value('--character-swing', 30),
+    headTilt = value('--character-head-tilt', 0),
+    tailFollow = value('--character-tail-follow', 0),
     curlGain = value('--character-curl', 1),
     waveGain = value('--character-wave', 1),
+    rippleGain = value('--character-ripple', 1),
     trailGain = value('--character-comet-length', 1.2),
     sparkGain = value('--character-sparkles', 1),
+    sparkSpeed = value('--character-sparkle-speed', 1),
+    sparkLife = value('--character-sparkle-life', 1),
+    sparkStars = value('--character-sparkle-stars', 0.3),
+    sparkSize = value('--character-sparkle-size', 1),
     ghostLen = value('--character-afterimage-length', 1.2);
   const lineColor = design.getPropertyValue('--orbit-line-color').trim() || '#dcd8ff',
     lineWidth = value('--orbit-line-width', 1.4),
@@ -240,7 +249,7 @@ export function createCharacter({ onSettled }) {
     frame = null,
     cycT = 0,
     bubbleAt = '';
-  const body = makeChain(N - 1, 140, 30);
+  const body = makeChain(N - 1, NECK_STIFFNESS, tipStiffness(tailFollow));
   const shapeHist = [],
     history = [],
     sparks = [],
@@ -368,7 +377,7 @@ export function createCharacter({ onSettled }) {
     s += sv * dt;
     s = Math.max(-0.35, Math.min(1.1, s));
     const sc = Math.max(0, Math.min(1, s)),
-      squash = Math.min(0, s),
+      squash = Math.min(0, s) * squashGain,
       st = Math.min(1.6, sc * stretchGain);
     shapeHist.push([time, Math.min(1, st)]);
     while (shapeHist.length > 2 && time - shapeHist[1][0] > 0.4) shapeHist.shift();
@@ -384,9 +393,11 @@ export function createCharacter({ onSettled }) {
       return shapeHist[0][1];
     };
 
-    // the head stays facing the viewer, tipping into the direction of travel
+    // the head stays facing the viewer, tipping into the direction of travel, and takes --character-head-tilt of the
+    // body's swing too (the swing then starts from the head, not below it), so head and tail lean as one piece
     const side = Math.max(-1, Math.min(1, vx / 220));
-    leanV += ((-side * (10 + 14 * sc) * DEG - lean) * 60 - leanV * 11) * dt;
+    const swing = -side * maxSwing * DEG * (0.3 + 0.7 * sc);
+    leanV += ((-side * (10 + 14 * sc) * DEG + headTilt * swing - lean) * 60 - leanV * 11) * dt;
     lean += leanV * dt;
     const Th = [Math.sin(lean), Math.cos(lean)],
       A = [Th[1], -Th[0]];
@@ -400,7 +411,6 @@ export function createCharacter({ onSettled }) {
 
     // ---- the body's bend: a chain of joints. The base streams back against the travel; each joint
     // follows the one before it a little later, with a gentle bow and a small swimming wave in a push ----
-    const swing = -side * maxSwing * DEG * (0.3 + 0.7 * sc);
     const bowDir = side === 0 ? 0 : -Math.sign(side);
     stepChain(
       body,
@@ -408,7 +418,7 @@ export function createCharacter({ onSettled }) {
         const t = j / (N - 2);
         const wave = waveGain * (0.025 + 0.08 * sc) * Math.sin(time * 4.2 - j * 0.75) * t;
         const bow = curlGain * bowDir * Math.abs(side) * (0.02 + 0.045 * sc) * (0.4 + t);
-        return j === 0 ? lean + swing + wave : prev + bow + wave * 0.5;
+        return j === 0 ? lean + (1 - headTilt) * swing + wave : prev + bow + wave * 0.5;
       },
       dt,
     );
@@ -424,7 +434,7 @@ export function createCharacter({ onSettled }) {
     };
     // the hem ripples a little: a small wave running down each edge, as a share of the width
     const ripple = (t, sgn) =>
-      waveGain * (0.02 + 0.045 * sc) * smooth(0.3, 1, t) * Math.sin(time * 6.5 - t * 9 + sgn * 1.3);
+      rippleGain * (0.02 + 0.045 * sc) * smooth(0.3, 1, t) * Math.sin(time * 6.5 - t * 9 + sgn * 1.3);
 
     // ---- the spine: walk from the head centre, turning by the joints' angles. The heading never jumps,
     // the body never turns tighter than its own width (so the inner edge never folds or overlaps),
@@ -568,16 +578,16 @@ export function createCharacter({ onSettled }) {
         if (fromTail) {
           const at = Math.random() * TURN,
             rr = tipR * Math.sqrt(Math.random()),
-            speed = (8 + 26 * Math.random()) * Z * 2;
+            speed = (8 + 26 * Math.random()) * Z * 2 * sparkSpeed;
           sx = capC[0] + Math.cos(at) * rr;
           sy = capC[1] + Math.sin(at) * rr;
-          vx0 = tv[0] * 0.15 + Math.cos(dir) * speed + tipDir[0] * 20 * Z;
-          vy0 = tv[1] * 0.15 + Math.sin(dir) * speed + tipDir[1] * 20 * Z;
+          vx0 = tv[0] * 0.15 + Math.cos(dir) * speed + tipDir[0] * 20 * Z * sparkSpeed;
+          vy0 = tv[1] * 0.15 + Math.sin(dir) * speed + tipDir[1] * 20 * Z * sparkSpeed;
         } else {
           // a random point inside the silhouette from a moment ago
           const o = was.outline[Math.floor(Math.random() * was.outline.length)],
             f2 = Math.sqrt(Math.random()) * 0.95,
-            speed = (4 + 14 * Math.random()) * Z * 2;
+            speed = (4 + 14 * Math.random()) * Z * 2 * sparkSpeed;
           sx = was.hc[0] + (o[0] - was.hc[0]) * f2;
           sy = was.hc[1] + (o[1] - was.hc[1]) * f2;
           vx0 = Math.cos(dir) * speed;
@@ -589,9 +599,9 @@ export function createCharacter({ onSettled }) {
           vx: vx0,
           vy: vy0,
           life: 0,
-          max: 0.45 + Math.random() * 0.7,
-          size: (0.5 + Math.random() * 1.1) * Z * 2.2,
-          star: Math.random() < 0.3,
+          max: (0.45 + Math.random() * 0.7) * sparkLife,
+          size: (0.5 + Math.random() * 1.1) * Z * 2.2 * sparkSize,
+          star: Math.random() < sparkStars,
           tw: 8 + Math.random() * 10,
           ph: Math.random() * TURN,
           hue: Math.floor(Math.random() * 4),

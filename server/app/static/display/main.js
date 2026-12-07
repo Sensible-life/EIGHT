@@ -256,15 +256,16 @@ const setLabels = (on) => {
   remember('eight.labels', on);
   if (on) redrawLabels();
 };
+// the debug view starts closed on every load (it is not remembered): F12, its chip in the bar, or its Close button
 const setDebug = (on) => {
   state.debugOpen = on;
   $('debug').classList.toggle('closed', !on);
   $('debug-toggle').setAttribute('aria-pressed', String(on));
-  remember('eight.debug', on);
   if (on) roomDebug(state.lastData);
 };
 $('labels-toggle').onclick = () => setLabels(!labelsOn);
 $('debug-toggle').onclick = () => setDebug(!state.debugOpen);
+$('debug-close').onclick = () => setDebug(false);
 
 // The debug view can be dragged by its header (or moved with the arrow keys); double-click puts it back in the corner.
 // The spot is remembered per browser and kept inside the window.
@@ -289,10 +290,15 @@ $('debug-webcam').classList.toggle('hidden', !webcam && !isDemo);
 $('debug-inputs').classList.toggle('hidden', isDemo);
 $('video').classList.toggle('hidden', isDemo);
 addEventListener('keydown', (e) => {
+  // F12 opens and closes the debug view (and so does not open the browser's developer tools; Ctrl+Shift+I still does)
+  if (e.key === 'F12' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
+    e.preventDefault();
+    setDebug(!state.debugOpen);
+    return;
+  }
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || $('analysis-inspector').open || e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key.toLowerCase();
-  if (k === 'd') setDebug(!state.debugOpen);
-  else if (k === 'l') setLabels(!labelsOn);
+  if (k === 'l') setLabels(!labelsOn);
   else if (k === 'y') answer('accept');
   else if (k === 'n') answer('dismiss');
   else if (k === 'm') panel.toggle();
@@ -324,6 +330,7 @@ function applyLang() {
   $('title-sub').textContent = w.heading.sub;
   $('labels-toggle').textContent = w.labels;
   $('debug-toggle').textContent = w.debug;
+  $('debug-close').textContent = w.close;
   $('demo-link').textContent = w.demo;
   $('status').textContent = w.status[statusKey] ?? statusKey;
   setToggle();
@@ -347,7 +354,10 @@ $('lang').onclick = () => {
 $('mode').textContent = ` · ${modeLabel}`;
 applyLang();
 setLabels(recall('eight.labels'));
-setDebug(recall('eight.debug'));
+setDebug(false);
+try {
+  localStorage.removeItem('eight.debug'); // the open state an earlier version remembered
+} catch {}
 document.fonts?.ready.then(redrawLabels); // underlines follow the text once the font is in
 connect();
 panel.camera.show(webcam || isDemo); // a phone that is the camera shows its own picture

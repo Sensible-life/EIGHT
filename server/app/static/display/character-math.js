@@ -15,9 +15,15 @@ export function targetTilt(shares) {
   return -MAX_TILT * Math.max(-1, Math.min(1, d / 0.4));
 }
 
-/** Each effect draws at the last spot the character left ('prev'), along its tail ('tail'), or not at all ('off'). */
-export const EFFECT_DEFAULTS = { ghost: 'prev', comet: 'prev', spark: 'tail' };
+/** Each effect draws at the last spot the character left ('prev'), along its tail ('tail'), or not at all ('off').
+ * Sparkles start around the body: from the tail's tip they looked like a lit fuse. */
+export const EFFECT_DEFAULTS = { ghost: 'prev', comet: 'prev', spark: 'prev' };
 const ORDER = ['prev', 'tail', 'off'];
+
+/** The body's joints stiffen from the neck (140) to the tail's tip: 30 when the tip follows loosely (0), as firm as
+ * the neck when it follows fully (1), so the tail moves with the head as one piece. */
+export const NECK_STIFFNESS = 140;
+export const tipStiffness = (follow) => 30 + (NECK_STIFFNESS - 30) * Math.max(0, Math.min(1, follow));
 export const nextEffect = (at) => ORDER[(ORDER.indexOf(at) + 1) % ORDER.length];
 
 /** The chips' saved choice (localStorage 'eight.fx'); anything unknown falls back to the default. */

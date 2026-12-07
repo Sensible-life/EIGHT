@@ -14,7 +14,7 @@
      python -c "import uvicorn; from fastapi import FastAPI; from app.projection import router; a=FastAPI(); a.include_router(router); uvicorn.run(a, host='127.0.0.1', port=8000)"
      ```
 2. `http://localhost:8000/display/demo?intervention=auto`를 연다. 카메라 없이 가상 댄서가 춤을 춘다. 시작 후 30초쯤 안에 캐릭터가 궤도를 돌다 내려앉아 묻고, O로 답하고, 제안을 시도하는 흐름이 한 번 돈다.
-3. 키: `L` 라벨, `D` 디버그 창, `Y`/`N` 대답. 마우스를 움직이면 아래에 버튼 바가 뜬다(EN/KO, Demo, Moves).
+3. 키: `L` 라벨, `F12` 디버그 창(열 때마다 닫힌 채로 시작하고, 창의 "Close"로도 닫는다. F12가 브라우저 개발자 도구 대신 이 창을 연다. 개발자 도구는 `Ctrl+Shift+I`), `Y`/`N` 대답. 마우스를 움직이면 아래에 버튼 바가 뜬다(EN/KO, Demo, Moves).
 4. 개발자 도구(F12)에서 `:root`의 값을 바꿔 보고, 마음에 드는 값을 파일에 옮겨 적으면 편하다.
 
 ## 디자인 값 (`static/display/display.css` 맨 위 `Design values` 블록)
@@ -76,13 +76,20 @@
 
 | 값 | 기본 | 뜻 |
 |---|---|---|
-| `--character-stretch` | `1` | 밀고 나갈 때 몸이 늘어나는 정도(배수) |
-| `--character-swing` | `30` | 몸이 진행 방향 뒤로 휘는 최대 각도(도) |
+| `--character-stretch` / `--character-squash` | `.1` / `.25` | 밀고 나갈 때 늘어나는 정도 / 멈출 때 눌리는 정도(배수). 작을수록 표정이 몸 밖으로 튀지 않는다 |
+| `--character-swing` | `12` | 몸이 진행 방향 뒤로 휘는 최대 각도(도) |
+| `--character-head-tilt` | `1` | 머리도 몸의 휨만큼 같이 기우는 비율(0~1). 1이면 머리와 꼬리가 한 덩어리로 기운다 |
+| `--character-tail-follow` | `.8` | 꼬리 끝이 머리를 따라오는 단단함(0~1). 관절이 목(140)에서 끝(`30 + 110 × 값`)까지 고르게 바뀐다 |
 | `--character-curl` | `1` | 몸이 쉼표처럼 굽는 정도(배수) |
-| `--character-wave` | `1` | 몸과 옷자락이 일렁이는 정도(배수) |
+| `--character-wave` | `0` | 관절을 따라 헤엄치듯 흐르는 물결(배수) |
+| `--character-ripple` | `.2` | 몸 가장자리가 일렁이는 정도(배수) |
 | `--character-comet-length` | `1.2` | 별똥별 꼬리의 길이(배수) |
-| `--character-sparkles` | `1` | 반짝이의 양(배수) |
+| `--character-sparkles` | `.05` | 반짝이의 양(배수) |
+| `--character-sparkle-speed` / `-life` / `-size` | `.8` / `.55` / `1.05` | 반짝이가 튀어 나가는 속도 / 남는 시간 / 크기(배수) |
+| `--character-sparkle-stars` | `0` | 반짝이 중 네 갈래 별 모양의 비율(0~1) |
 | `--character-afterimage-length` | `1.2` | 잔상이 남는 시간(배수) |
+
+값은 비교 페이지에서 직접 골랐다(`docs/superpowers/specs/2026-12-07-character-motion-tuning-design.md`). 값이 `display.css`에 없으면 v12 시안의 움직임 그대로다.
 | `--orbit` | `652.5 390 491.5 56 -18.18 14` | 궤도: 중심 x y, 반지름 x y, 기울기(도), 한 바퀴 걸리는 초 |
 | `--orbit-home` | `2.5` | 제안을 읽는 동안 멈추는 궤도 위의 고정 지점(라디안) |
 | `--orbit-line-color` / `--orbit-line-width` | `#dcd8ff` / `1.4` | 궤도 선의 색 / 굵기. 굵기 `0`이면 선을 그리지 않는다 |
@@ -92,7 +99,7 @@
 
 **궤도의 기울기**: 8의 색과 같은 비율(저장된 타임라인·최근 테이크·프로젝트 녹화가 있으면 그것, 없으면 지금 춤)을 읽어, 많이 쓴 대각선 쪽으로 기운다. 오른팔+왼다리 비율에서 왼팔+오른다리 비율을 뺀 값 `d`가 0.4 이상이면 −30°, −0.4 이하면 +30°, 그 사이는 비례한다(`static/display/character-math.js`의 `targetTilt`). 아무도 없으면 디자인의 기울기 −18.18°다. 기울기는 1.2초쯤에 걸쳐 따라가고, 말하는 동안에는 멈춘다(말풍선이 캐릭터에서 떨어지지 않게). 한 팔이나 다리가 안 보인 저장 기록에서는 그 부위를 고른 비율(25 %)로 친다.
 
-**효과 칩**(버튼 바의 잔상, 별똥별 꼬리, 반짝이): 누를 때마다 직전 자리 → 꼬리 → 끄기 순서로 바뀐다. 직전 자리는 캐릭터가 지나간 자리에 몸 전체 모양으로, 꼬리는 꼬리 끝에서 나온다. 기본은 잔상·별똥별 꼬리가 직전 자리, 반짝이가 꼬리다. 고른 것은 브라우저마다 기억한다(`localStorage`의 `eight.fx`).
+**효과 칩**(버튼 바의 잔상, 별똥별 꼬리, 반짝이): 누를 때마다 직전 자리 → 꼬리 → 끄기 순서로 바뀐다. 직전 자리는 캐릭터가 지나간 자리에 몸 전체 모양으로, 꼬리는 꼬리 끝에서 나온다. 기본은 셋 다 직전 자리다(반짝이가 꼬리 끝에서 나오면 도화선처럼 보여서 몸 주변으로 옮겼다). 고른 것은 브라우저마다 기억한다(`localStorage`의 `eight.fx`).
 
 **움직임 줄이기** 설정에서는 효과 없이 말하기 지점에 멈춘 그림 한 장만 그리고 돌지 않는다. 기울기가 3° 넘게 바뀔 때만 그 그림을 다시 그린다.
 
@@ -145,7 +152,7 @@
 | `--panel-camera-height` / `--panel-camera-bg` | `184` / `#120f22` | 카메라 칸 높이 / 바탕 |
 | `--analysis-max-height` | `120` | Project analysis를 펼쳤을 때 목록 높이(넘으면 스크롤) |
 
-폰이 보낸 값이 제대로 왔는지는 디버그 창(`D`)의 세 줄로 본다. `Music state`는 마지막으로 받은 값의 번호(rev)와 받은 지 몇 초인지, `Server check`는 서버가 가진 값과 폰이 2초마다 보내는 확인 값이 같은지(`ok`, 서버가 뒤처지면 `behind`, 서버가 값을 받지 않았으면 `rejected: 이유`), `This screen`은 이 화면이 가진 값이 같은지(`ok`, 다르면 `resending`: 서버에 다시 달라고 했다)다.
+폰이 보낸 값이 제대로 왔는지는 디버그 창(`F12`)의 세 줄로 본다. `Music state`는 마지막으로 받은 값의 번호(rev)와 받은 지 몇 초인지, `Server check`는 서버가 가진 값과 폰이 2초마다 보내는 확인 값이 같은지(`ok`, 서버가 뒤처지면 `behind`, 서버가 값을 받지 않았으면 `rejected: 이유`), `This screen`은 이 화면이 가진 값이 같은지(`ok`, 다르면 `resending`: 서버에 다시 달라고 했다)다.
 
 ## 글자 바꾸기 (`static/display/messages.js`의 `TEXT` 표)
 

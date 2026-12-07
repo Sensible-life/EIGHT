@@ -4,7 +4,8 @@ const load = (file) =>
   import(`data:text/javascript;base64,${Buffer.from(fs.readFileSync(`../server/app/static/display/${file}`, 'utf8')).toString('base64')}`);
 (async () => {
   const { limbShares } = await load('limb-shares.js');
-  const { DESIGN_TILT, MAX_TILT, targetTilt, EFFECT_DEFAULTS, nextEffect, readEffects } = await load('character-math.js');
+  const { DESIGN_TILT, MAX_TILT, targetTilt, EFFECT_DEFAULTS, nextEffect, readEffects, NECK_STIFFNESS, tipStiffness } =
+    await load('character-math.js');
   const near = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) <= eps, `${a} ≈ ${b}`);
 
   // the 8 tilts toward the limbs used most: the dancer's right arm and left leg one way, the other pair the other way
@@ -35,13 +36,22 @@ const load = (file) =>
   assert.equal(limbShares({}, 0.7), null);
 
   // the three effects, each cycled by its chip and kept per browser
-  assert.deepEqual(EFFECT_DEFAULTS, { ghost: 'prev', comet: 'prev', spark: 'tail' });
+  assert.deepEqual(EFFECT_DEFAULTS, { ghost: 'prev', comet: 'prev', spark: 'prev' }, 'sparkles start around the body');
   assert.equal(nextEffect('prev'), 'tail');
   assert.equal(nextEffect('tail'), 'off');
   assert.equal(nextEffect('off'), 'prev');
   assert.deepEqual(readEffects(null), EFFECT_DEFAULTS);
   assert.deepEqual(readEffects('nope'), EFFECT_DEFAULTS);
-  assert.deepEqual(readEffects('{"ghost":"off","spark":"x"}'), { ghost: 'off', comet: 'prev', spark: 'tail' });
+  assert.deepEqual(readEffects('{"ghost":"off","spark":"x"}'), { ghost: 'off', comet: 'prev', spark: 'prev' });
+  assert.deepEqual(readEffects('{"spark":"tail"}'), { ghost: 'prev', comet: 'prev', spark: 'tail' }, 'a saved choice stays');
+
+  // the tail's tip: loose (30) at 0, as firm as the neck at 1, clamped outside
+  assert.equal(NECK_STIFFNESS, 140);
+  assert.equal(tipStiffness(0), 30);
+  assert.equal(tipStiffness(1), 140);
+  near(tipStiffness(0.8), 118);
+  assert.equal(tipStiffness(2), 140);
+  assert.equal(tipStiffness(-1), 30);
   console.log('PASS: the character tilts toward the limbs used most; effects cycle and are remembered');
 })().catch((e) => {
   console.error(e);

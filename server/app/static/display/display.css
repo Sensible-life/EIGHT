@@ -61,14 +61,24 @@
   --title-color: #ffffff;
   --title-glow: #ffffff59;
   --title-dot: #c6c3ff;
-  /* the character (a droplet ghost, drawn on two canvases: behind and in front of the 8). Each is a multiplier of the
-     settled design (1 = as designed) except --character-swing, the most its body swings back (degrees) */
-  --character-stretch: 1;
-  --character-swing: 30;
-  --character-curl: 1;
-  --character-wave: 1;
+  /* the character (a droplet ghost, drawn on two canvases: behind and in front of the 8), as picked on the comparison
+     page. Each is a multiplier of the v12 design (1 = as designed) except: --character-swing, the most its body swings
+     back (degrees); --character-head-tilt and --character-tail-follow, shares (0 to 1); --character-sparkle-stars, the
+     share of sparkles drawn as four-pointed stars */
+  --character-stretch: 0.1; /* how far it stretches in a push */
+  --character-squash: 0.25; /* how far it squashes when it stops */
+  --character-swing: 12;
+  --character-head-tilt: 1; /* the head tilts with the body's swing, so head and tail lean as one piece */
+  --character-tail-follow: 0.8; /* how firmly the tail's tip follows (0 = loose, 1 = as firm as the neck) */
+  --character-curl: 1; /* the comma-like bow */
+  --character-wave: 0; /* the swimming wave down the joints */
+  --character-ripple: 0.2; /* the ripple along its edge */
   --character-comet-length: 1.2;
-  --character-sparkles: 1;
+  --character-sparkles: 0.05; /* how many */
+  --character-sparkle-speed: 0.8; /* how fast they fly off */
+  --character-sparkle-life: 0.55; /* how long they last */
+  --character-sparkle-stars: 0;
+  --character-sparkle-size: 1.05;
   --character-afterimage-length: 1.2;
   /* Center, radii and tilt match Figma 447:1438 in the responsive design frame. */
   --orbit: 652.5 390 491.5 56 -18.18 14;

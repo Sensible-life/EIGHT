@@ -34,7 +34,7 @@ export function installDebugDragging() {
     } catch {}
   };
   handle.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || e.target.closest('button')) return;
     const r = panel.getBoundingClientRect();
     drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
     handle.setPointerCapture(e.pointerId);
@@ -54,7 +54,8 @@ export function installDebugDragging() {
   };
   handle.addEventListener('pointerup', drop);
   handle.addEventListener('pointercancel', drop);
-  handle.addEventListener('dblclick', () => {
+  handle.addEventListener('dblclick', (e) => {
+    if (e.target.closest('button')) return;
     pos = null;
     place();
     save();
