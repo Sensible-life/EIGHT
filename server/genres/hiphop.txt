@@ -1,7 +1,7 @@
-# 힙합 (Hip-hop)
-[다리] 같은 발을 한 번 더 딛거나 킥 볼 체인지를 넣어 볼까요? | How about stepping the same foot again, or a kick ball change?
+# 힙합 (Hip-hop). 형식과 조건 단어는 README.md
+[다리·step·반복] 같은 발을 한 번 더 딛거나 킥 볼 체인지를 넣어 볼까요? | How about stepping the same foot again, or a kick ball change?
+[다리·onbeat] 엇박에 스텝을 밟아 볼까요? | How about stepping on the offbeat?
+[전체·멈춤없음] 한 박 동안 프리즈로 멈춰 볼까요? | How about freezing for one beat?
 [전체] 바운스를 업으로 바꿔 볼까요? | How about switching your bounce to up?
-[다리] 엇박에 스텝을 밟아 볼까요? | How about stepping on the offbeat?
-[전체] 한 박 동안 프리즈로 멈춰 볼까요? | How about freezing for one beat?
 [다리] 러닝맨을 넣어 볼까요? | How about adding a running man?
 [팔] 팔에서 가슴으로 웨이브를 이어 볼까요? | How about a wave from your arm into your chest?

@@ -16,11 +16,14 @@ export function createStudyPanel({ send, onChange }) {
     $('study-data').textContent = JSON.stringify(value, null, 2);
     $('study-active').hidden = value.phase === 'off';
     $('study-active').textContent = phaseLabel;
-    $('study-genre').value = value.genre ?? '';
-    $('study-genre').disabled = !connected;
+    for (const id of ['study-genre', 'debug-genre']) { // the inspector's and the debug view's: one choice, kept by the server
+      $(id).value = value.genre ?? '';
+      $(id).disabled = !connected;
+    }
   }
   $('study-apply').onclick = () => send({ type: 'study_phase', phase: select.value });
-  $('study-genre').onchange = () => send({ type: 'study_genre', genre: $('study-genre').value || null });
+  for (const id of ['study-genre', 'debug-genre'])
+    $(id).onchange = () => send({ type: 'study_genre', genre: $(id).value || null });
   $('study-restart').onclick = () => send({ type: 'study_phase', phase: value.phase, restart: true });
   $('study-new').onclick = () => send({ type: 'study_phase', phase: 'baseline', newRun: true });
   $('study-export').onclick = () => {

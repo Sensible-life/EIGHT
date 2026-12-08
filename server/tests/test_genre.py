@@ -54,11 +54,12 @@ class GenreFileTests(unittest.TestCase):
             encoding="utf-8",
         )
         self.assertEqual(genre.load("locking", folder), [
-            {"where": "arms", "ko": "팔 하나", "en": "Arm one"},
-            {"where": "legs", "ko": "다리 하나", "en": "다리 하나"},
-            {"where": "any", "ko": "태그 없음", "en": "No tag"},
-            {"where": "any", "ko": "전체 하나", "en": "Any one"},
-            {"where": "any", "ko": "모르는 태그", "en": "Unknown tag"},
+            {"where": "arms", "conds": [], "ko": "팔 하나", "en": "Arm one"},
+            {"where": "legs", "conds": [], "ko": "다리 하나", "en": "다리 하나"},
+            {"where": "any", "conds": [], "ko": "태그 없음", "en": "No tag"},
+            {"where": "any", "conds": [], "ko": "전체 하나", "en": "Any one"},
+            # an unknown first word is not a place: the line is for any time, and the word is a condition
+            {"where": "any", "conds": ["모름"], "ko": "모르는 태그", "en": "Unknown tag"},
         ])
         self.assertEqual(genre.load("hiphop", folder), [])  # no file: nothing, no error
 
@@ -130,14 +131,21 @@ class GenreApplyTests(unittest.TestCase):
         self.assertEqual(legs, ["Leg one", "Leg two", "Any one"])
         self.assertEqual(genre.apply(state, suggestion("arm_r"), self.folder)["title"], "Arm one")
 
-    def test_shipped_files_prefer_the_limb(self):
+    def test_shipped_files_with_no_dancing_seen_say_a_plain_line_limb_first(self):
+        # nothing in movement memory: no condition holds, so the plain lines come first
+        # (the limb's own, then the any-time ones, then the other limb's)
         for name in genre.GENRES:
             lines = genre.load(name)
+            plain = [x for x in lines if not x["conds"]]
+            self.assertTrue(plain, name)  # every shipped file has a fallback for a dancer not seen yet
             for target, where in (("arm_l", "arms"), ("leg_r", "legs")):
-                if any(x["where"] == where for x in lines):
-                    first = genre.apply({"genre": name}, suggestion(target))
-                    wanted = next(x for x in lines if x["where"] == where)
-                    self.assertEqual(first["titles"], {"ko": wanted["ko"], "en": wanted["en"]}, (name, target))
+                first = genre.apply({"genre": name}, suggestion(target))
+                own = [x for x in plain if x["where"] == where]
+                anytime = [x for x in plain if x["where"] == "any"]
+                wanted = (own or anytime or plain)[0]
+                self.assertEqual(first["titles"], {"ko": wanted["ko"], "en": wanted["en"]}, (name, target))
+                self.assertFalse(first["genreMovement"]["matched"], (name, target))
+                self.assertEqual(first["genreMovement"]["line"], [], (name, target))
 
 
 class GenreRelayTests(unittest.TestCase):

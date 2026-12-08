@@ -1,7 +1,7 @@
-# 락킹 (Locking)
-[팔] 포인트로 방향을 콕 찍어 볼까요? | How about pointing out a direction?
-[팔] 손목 트월을 넣어 볼까요? | How about adding a wrist twirl?
-[다리] 스쿠비두처럼 발을 차 볼까요? | How about kicking out like a Scooby Doo?
-[전체] 스톱 앤 고로 한 박 늦게 다시 출발해 볼까요? | How about a stop and go, starting again one beat late?
-[다리] 니 드롭으로 낮게 떨어져 볼까요? | How about dropping low with a knee drop?
+# 락킹 (Locking). 형식과 조건 단어는 README.md
+[팔·sharp·반복] 포인트로 방향을 콕 찍어 볼까요? | How about pointing out a direction?
+[팔·sharp·반복] 손목 트월을 넣어 볼까요? | How about adding a wrist twirl?
+[전체·onbeat] 스톱 앤 고로 한 박 늦게 다시 출발해 볼까요? | How about a stop and go, starting again one beat late?
+[다리·높이그대로] 니 드롭으로 낮게 떨어져 볼까요? | How about dropping low with a knee drop?
+[다리·다리덜씀] 스쿠비두처럼 발을 차 볼까요? | How about kicking out like a Scooby Doo?
 [다리] 스키터 래빗으로 발을 번갈아 차 볼까요? | How about a Skeeter Rabbit, kicking foot to foot?

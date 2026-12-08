@@ -220,6 +220,16 @@
         </div>
         <div id="phone-line" class="info" style="margin-top: 4px"></div>
       </div>
+      <!-- the participant's genre for suggestions (server/genres/); the same choice as the inspector's User test panel -->
+      <label class="info" style="display: flex; gap: 6px; align-items: center; margin-top: 6px">
+        Genre <select id="debug-genre">
+          <option value="">None · general ideas</option>
+          <option value="locking">락킹 Locking</option>
+          <option value="waacking">왁킹 Waacking</option>
+          <option value="girls">걸스 Girls hip-hop</option>
+          <option value="hiphop">힙합 Hip-hop</option>
+        </select>
+      </label>
       <dl id="debug-room"></dl>
       <dl id="debug-music"></dl>
       <!-- the saved timeline's analysis (analysis-summary.js): for checking the analysis, so it lives here, not on the panel -->

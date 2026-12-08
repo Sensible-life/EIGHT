@@ -9,6 +9,8 @@ from ..personalization.routes import selected_profile
 from .diagnostics import publish_debug
 from .eligibility import evaluate, parse_attempts
 from .study import observe_study
+from .movement_facts import remember as remember_movement
+from .genre import live as genre_live
 from .protocol import (
     is_fraction,
     parse_body,
@@ -181,6 +183,8 @@ async def publish_observation(ws, state: dict, data: dict) -> bool:
     )
     if body is not None:
         packet["agent"] = agent
+    remember_movement(state, packet, now)  # the last 90 s of dancing, for genre suggestions (movement_facts.py)
+    packet["movementWords"] = genre_live(state, now)  # the debug view's live words (genre.py)
     await observe_study(state, packet, context, attempts,
                         recording or bool(cam and cam.get('recording')) or bool(state.get('take')),
                         now, phone_clock(context), camera_fresh=bool(cam and active))
