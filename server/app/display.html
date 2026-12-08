@@ -137,22 +137,23 @@
       <aside id="panel" class="panel" aria-label="Music layers">
         <header class="panel-head">
           <h2 id="panel-title">Layer volume</h2>
-          <button id="panel-fold" class="panel-fold" type="button">Fold ›</button>
         </header>
-        <p id="panel-song" class="panel-song hidden"></p>
-        <div id="panel-list" class="panel-list"></div>
-        <details id="timeline-analysis" class="timeline-analysis">
-          <summary>Project analysis <span>Current timeline</span></summary>
-          <div id="timeline-analysis-content"></div>
-          <button id="timeline-analysis-inspect" class="chip" type="button">View analysis details</button>
-        </details>
+        <div id="panel-list" class="panel-list scroll-quiet"></div>
         <figure id="panel-camera" class="panel-camera hidden">
           <canvas id="panel-camera-canvas" width="320" height="240"></canvas>
           <figcaption><i id="panel-camera-dot"></i><span id="panel-camera-text"></span></figcaption>
         </figure>
       </aside>
-      <button id="panel-tab" class="panel-tab hidden" type="button">‹ Music layers</button>
-      <nav id="bar" class="bar" aria-label="Display controls">
+      <!-- on the right edge, always (in the panel's right margin): the panel's on/off tab, and the labels' under it -->
+      <div id="edge-tabs" class="edge-tabs">
+        <button id="panel-tab" class="panel-tab tab-toggle" type="button" aria-pressed="true">
+          <i aria-hidden="true"></i><span id="panel-tab-text">Music layers</span>
+        </button>
+        <button id="labels-tab" class="panel-tab tab-toggle" type="button" aria-pressed="false">
+          <i aria-hidden="true"></i><span id="labels-tab-text">Labels</span>
+        </button>
+      </div>
+      <nav id="bar" class="bar closed" aria-label="Display controls">
         <span class="status"
           ><span id="dot" class="sdot"></span><span id="status">Connecting</span
           ><span id="mode"></span
@@ -170,12 +171,13 @@
         <button id="fx-ghost" class="chip" type="button">Afterimage · last spot</button>
         <button id="fx-comet" class="chip" type="button">Comet tail · last spot</button>
         <button id="fx-spark" class="chip" type="button">Sparkles · tail</button>
-        <button id="debug-toggle" class="chip" type="button" aria-pressed="false">Debug · F12</button>
+        <button id="debug-toggle" class="chip" type="button" aria-pressed="false">Debug · D</button>
         <button id="lang" class="chip" type="button" aria-label="Language">EN / KO</button>
         <a id="demo-link" class="chip" href="/display/demo">Demo</a>
         <a id="moves-link" class="chip" href="/display/moves" target="_blank" rel="noopener">Moves</a>
         <a id="connect-webcam" class="chip hidden">Connect webcam to this session</a>
         <a id="find-phone" class="chip hidden" href="/display">Find current phone session</a>
+        <button id="bar-close" class="chip" type="button">Close · F12</button>
       </nav>
       <div id="notice" class="notice hidden" role="status">
         <span id="notice-text"></span><small id="notice-sub"></small>
@@ -193,7 +195,7 @@
         title="Drag to move · double-click to reset"
       >
         <div class="micro">Debug ⠿</div>
-        <span class="info">Drag to move · F12 to close</span>
+        <span class="info">Drag to move · D to close</span>
         <button id="debug-close" class="chip" type="button">Close</button>
       </div>
       <div id="debug-note" class="info hidden" style="margin-top: 8px"></div>
@@ -219,6 +221,12 @@
       </div>
       <dl id="debug-room"></dl>
       <dl id="debug-music"></dl>
+      <!-- the saved timeline's analysis (analysis-summary.js): for checking the analysis, so it lives here, not on the panel -->
+      <details id="timeline-analysis" class="timeline-analysis" open>
+        <summary>Project analysis <span>Current timeline</span></summary>
+        <div id="timeline-analysis-content"></div>
+        <button id="timeline-analysis-inspect" class="chip" type="button">View analysis details</button>
+      </details>
       <button id="inspect-open" class="chip primary" type="button">Open analysis inspector</button>
       <label class="info" style="display: flex; gap: 6px; align-items: center; margin-top: 6px">
         <input id="candidate-bubble" type="checkbox" checked /> Character shows intervention candidates (debug)

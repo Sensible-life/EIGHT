@@ -20,39 +20,33 @@
      faster but jumpier; --eight-fade is how long (seconds) one color takes to turn into the next */
   --eight-now: 0.7;
   --eight-fade: 0.6;
-  /* the 8 is a little see-through (what passes behind it shows faintly). Its two shadows fall only outside its edge:
-     a dark one down and to the right, a light one just below (their offsets and blur are in display.html). Then how
-     faint it is while nobody is tracked */
+  /* how strongly the 8's colors are laid on the background (the glow shows a little through them). What passes
+     behind the 8 is still hidden by it (character.js cuts it away), except in its two holes. Its two shadows fall only
+     outside its edge: a dark one down and to the right, a light one just below (their offsets and blur are in
+     display.html). Then how faint it is while nobody is tracked */
   --eight-opacity: 0.8;
   --eight-shadow-dark: #00000033;
   --eight-shadow-light: #ffffff4d;
   --eight-idle-opacity: 0.6;
-  /* labels (L): text size and color of the part name, the movement, the details, and "less used" */
+  /* labels (L), as in the Figma Main_explanation: each limb's name on a short line from a dot on the 8 */
   --label-name-size: 15;
-  --label-name-color: #cdc6ec;
-  --label-kind-size: 30;
-  --label-kind-color: #ffffff;
-  --label-kind-hold-color: #cfc9ea;
-  --label-kind-unseen-color: #8f89b3;
-  --label-detail-size: 14;
-  --label-detail-color: #ddd7f6;
-  --label-lack-size: 14;
-  --label-lack-color: #ffb3c7;
-  --label-line-color: #cfc9ecb3;
+  --label-name-color: #ffffff;
+  --label-line-color: #ffffff8c;
   --label-line-width: 1;
   --label-dot-color: #f1edff;
   --label-dot-size: 2.5;
-  /* label positions (Figma: Main_explanation): the dot on the 8 (x y), then where the line bends (x y) */
+  /* label positions: the dot on the 8 (x y), then where the line bends (x y); from there it runs out under the name */
   --label-arm-l: 513 222 420 163;
   --label-arm-r: 767 222 860 163;
-  --label-torso: 705 352 880 352;
   --label-leg-l: 497 549 404 608;
   --label-leg-r: 787 546 880 605;
-  /* text lines (y of each baseline), in the order name / movement / details (torso adds space and less used). The name
-     sits on the line's outer side (above for arms, below for legs), the movement beyond it, the details on the inner side */
-  --label-rows-arms: 156 134 182;
-  --label-rows-legs: 627 660 590;
-  --label-rows-torso: 345 323 371 389 407;
+  /* where the name's baseline sits from its line: above it for the arms, below it for the legs */
+  --label-name-offset: -7 21;
+  /* each label's share (how much that limb was used, the value the 8 is painted from), across the line from the name:
+     its size, color, and baseline from the line (arms below it, legs above it) */
+  --label-pct-size: 13;
+  --label-pct-color: #ffffffa6;
+  --label-pct-offset: 17 -7;
   /* the title, top left: where it starts, sizes, colors (its soft glow, the dot before the second line) */
   --title-x: 42;
   --title-y: 50;
@@ -79,10 +73,11 @@
   --character-sparkle-life: 0.55; /* how long they last */
   --character-sparkle-stars: 0;
   --character-sparkle-size: 1.05;
-  --character-afterimage-length: 1.2;
+  --character-afterimage-length: 0.6; /* how long its afterimages stay (shorter: fewer copies behind it) */
+  --character-afterimage-size: 0.7; /* the afterimages smaller than the ghost */
   /* Center, radii and tilt match Figma 447:1438 in the responsive design frame. */
   --orbit: 652.5 390 491.5 56 -18.18 14;
-  --orbit-home: 2.5; /* fixed speaking point on the near, lower-left arc (radians) */
+  --orbit-home: 2.5; /* fixed speaking point on the near, lower-left arc (radians): where the tail's tip stops */
   /* the orbit's line: color, width (frame px), and how strong its near half (in front of the 8) and far half are */
   --orbit-line-color: #dcd8ff;
   --orbit-line-width: 1.4;
@@ -115,9 +110,11 @@
   --muted: #bcb5dc;
   --line: #ffffff22;
   --panel: #1f1a38f2;
-  /* the right panel (M folds it): a card with the phone's layer list in dark colors (Figma: display_layout). Its place
-     and size in frame px (gap from the top, the right and the bottom); --panel-blur is how much the scene behind it
-     blurs (0 = none, lighter on the computer). The controls bar shows over its bottom, at the same width */
+  /* the right panel (its "Music layers" tab or M opens and folds it): a card with the phone's layer list in dark
+     colors (Figma: display_layout). Its place and size in frame px (gap from the top, the right and the bottom);
+     --panel-blur is how much the scene behind it blurs (0 = none, lighter on the computer). The controls bar shows over
+     its bottom, at the same width. --panel-genie-ms: how long it takes to pour out of its tab or back in, like a window
+     and the macOS Dock (0 = no motion) */
   --panel-top: 50;
   --panel-right: 41;
   --panel-bottom: 52;
@@ -126,23 +123,25 @@
   --panel-padding: 24;
   --panel-bg: #1b1733cc;
   --panel-blur: 6;
+  --panel-genie-ms: 500;
   --panel-edge: #ffffff1a;
   --panel-text: #f1eeff;
   --panel-sub: #a9a3c9;
   --panel-row-border: #d7d1ff40;
   --panel-track: #ffffff24;
-  --panel-fill: #bcaeff;
-  --panel-thumb: #8e7dff;
+  --panel-track-height: 10;
+  /* the volume bar's filled part (no knob, as in the design): periwinkle to pink, square at its end */
+  --panel-fill: linear-gradient(to bottom right, #d4d2fa, #c7d5fa 45%, #f0c8f2);
+  --panel-scroll-thumb: #ffffff8c; /* the list's scroll bar: shown while the mouse is over the list, it scrolls or it is held */
   --panel-chip-bg: #705df940;
   --panel-chip-text: #d7d1ff;
   --panel-title-size: 18;
   --panel-name-size: 14;
   --panel-value-size: 11;
-  --panel-row-gap: 20;
+  --panel-row-gap: 10;
   --panel-silent-opacity: 0.4; /* a layer you cannot hear now */
   --panel-camera-height: 184;
   --panel-camera-bg: #120f22;
-  --analysis-max-height: 120; /* the Project analysis section in the panel: its list scrolls past this */
   --px: calc(100cqw / 1280); /* one px of the design frame, on screen */
 }
 /* ========================================================================================================= */
@@ -176,12 +175,17 @@ body {
 body.idle {
   cursor: none;
 }
-/* the scene is drawn on the 1280×720 frame and scales with the window */
+/* the scene is drawn on the 1280×720 frame and scales with the window. The frame stays 16:9 in the middle of the
+   screen; the title, the panel, its tabs and the control bar keep their margins from the real screen edges instead:
+   --edge-x / --edge-y are the gaps between the frame and the screen (0 on a 16:9 screen), worked out where they are
+   used (there 100cqw is the frame's width) */
 .stage {
   position: relative;
   width: min(100vw, 177.78vh);
   aspect-ratio: 16/9;
   container-type: inline-size;
+  --edge-x: calc((100vw - 100cqw) / 2);
+  --edge-y: calc((100vh - 56.25cqw) / 2);
 }
 .scene {
   position: absolute;
@@ -199,8 +203,8 @@ body.idle {
 /* the title, top left */
 .title {
   position: absolute;
-  left: calc(var(--title-x) * var(--px));
-  top: calc(var(--title-y) * var(--px));
+  left: calc(var(--title-x) * var(--px) - var(--edge-x));
+  top: calc(var(--title-y) * var(--px) - var(--edge-y));
   z-index: 4;
   pointer-events: none;
   color: var(--title-color);
@@ -251,11 +255,10 @@ body.idle {
   z-index: 4;
   pointer-events: none;
 }
-.guide:not(.show) .dots i,
-.labels:not(.on) .part.lacking .dot {
+.guide:not(.show) .dots i {
   animation: none;
 }
-/* the 8's labels: each part's name and what it is doing, big enough to read from where the dancer stands */
+/* the 8's labels: each limb's name */
 .labels {
   opacity: 0;
   visibility: hidden;
@@ -269,26 +272,15 @@ body.idle {
 }
 .labels .name {
   font-size: calc(var(--label-name-size) * 1px);
-  font-weight: 600;
+  font-weight: 500;
   fill: var(--label-name-color);
   letter-spacing: 0.01em;
 }
-.labels .kind {
-  font-size: calc(var(--label-kind-size) * 1px);
-  font-weight: 800;
-  fill: var(--label-kind-color);
-  letter-spacing: -0.01em;
-}
-.labels .detail,
-.labels .space {
-  font-size: calc(var(--label-detail-size) * 1px);
-  font-weight: 600;
-  fill: var(--label-detail-color);
-}
-.labels .lack {
-  font-size: calc(var(--label-lack-size) * 1px);
-  font-weight: 700;
-  fill: var(--label-lack-color);
+.labels .pct {
+  font-size: calc(var(--label-pct-size) * 1px);
+  font-weight: 500;
+  fill: var(--label-pct-color);
+  font-variant-numeric: tabular-nums;
 }
 .labels .leader {
   fill: none;
@@ -297,27 +289,6 @@ body.idle {
 }
 .labels .dot {
   fill: var(--label-dot-color);
-}
-.part.unseen .kind {
-  fill: var(--label-kind-unseen-color);
-}
-.part.hold .kind {
-  fill: var(--label-kind-hold-color);
-}
-.part.lacking .name {
-  fill: var(--label-lack-color);
-}
-.part.lacking .dot {
-  fill: var(--label-lack-color);
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: pulse 1.4s ease-in-out infinite;
-}
-@keyframes pulse {
-  50% {
-    transform: scale(1.9);
-    opacity: 0.6;
-  }
 }
 /* Fixed speaking point: this panel never follows the orbit's per-frame position. */
 .guide {
@@ -472,12 +443,12 @@ body.idle {
   background: linear-gradient(90deg, var(--eight-used), var(--eight-unused));
   transition: width 0.2s;
 }
-/* controls: appear when the mouse moves, hide after a moment. They sit on the right, over the bottom of the panel card
-   and as wide as it (also while the panel is folded), so they never cover the 8 */
+/* controls: hidden until F12 opens them; F12 or their Close button hides them again. They sit on the right, over the
+   bottom of the panel card and as wide as it (also while the panel is folded), so they never cover the 8 */
 .bar {
   position: absolute;
-  right: calc(var(--panel-right) * var(--px));
-  bottom: calc(var(--panel-bottom) * var(--px));
+  right: calc(var(--panel-right) * var(--px) - var(--edge-x));
+  bottom: calc(var(--panel-bottom) * var(--px) - var(--edge-y));
   width: calc(var(--panel-width) * var(--px));
   z-index: 7;
   display: flex;
@@ -491,10 +462,13 @@ body.idle {
   border: 1px solid var(--line);
   box-shadow: 0 10px 30px #0007;
   font-size: 13px;
-  transition: opacity 0.4s;
+  transition:
+    opacity 0.4s,
+    visibility 0.4s;
 }
-body.idle .bar {
+.bar.closed {
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
 }
 /* the webcam is recording for the phone: always shown, even when the controls hide */
@@ -699,8 +673,7 @@ body.idle .bar {
   text-decoration: underline;
 }
 @media (prefers-reduced-motion: reduce) {
-  .dots i,
-  .part.lacking .dot {
+  .dots i {
     animation: none;
   }
   .guide,
@@ -746,12 +719,12 @@ body.idle .bar {
 .evidence-pair img { display:block; width:100%; height:260px; object-fit:contain; background:#100d19; }
 .evidence-pair figcaption { font-size:13px; color:#c7bdd9; padding:6px 0; }
 @media(max-width:600px) { .evidence-pair { gap:8px; } .evidence-pair img { height:180px; } }
-/* ---- the right panel: a card with the phone's layer list (dark), view only; M or the tab folds it ---- */
+/* ---- the right panel: a card with the phone's layer list (dark), view only; its tab or M opens and folds it ---- */
 .panel {
   position: absolute;
-  top: calc(var(--panel-top) * var(--px));
-  right: calc(var(--panel-right) * var(--px));
-  bottom: calc(var(--panel-bottom) * var(--px));
+  top: calc(var(--panel-top) * var(--px) - var(--edge-y));
+  right: calc(var(--panel-right) * var(--px) - var(--edge-x));
+  bottom: calc(var(--panel-bottom) * var(--px) - var(--edge-y));
   z-index: 6;
   width: calc(var(--panel-width) * var(--px));
   display: flex;
@@ -765,6 +738,7 @@ body.idle .bar {
   box-shadow: 0 calc(10 * var(--px)) calc(30 * var(--px)) #0006;
   color: var(--panel-text);
   font-family: var(--font);
+  user-select: none; /* a drag over it does not select its words */
 }
 .panel.folded {
   display: none;
@@ -779,39 +753,64 @@ body.idle .bar {
   font-size: calc(var(--panel-title-size) * var(--px));
   font-weight: 600;
 }
-.panel-fold,
 .panel-tab {
   font: inherit;
   color: var(--panel-sub);
   cursor: pointer;
 }
-.panel-fold {
-  font-size: calc(12 * var(--px));
-  background: none;
-  border: 1px solid var(--panel-edge);
-  border-radius: calc(8 * var(--px));
-  padding: calc(3 * var(--px)) calc(8 * var(--px));
-}
-.panel-song {
-  margin: 0;
-  font-size: calc(12 * var(--px));
-  color: var(--panel-sub);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .panel-list {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  scrollbar-width: thin;
+  /* the scroll bar is wider than it looks, to be easy to grab (see .scroll-quiet): its room is always kept, and the
+     extra half reaches into the card's padding, so the rows keep their width */
+  scrollbar-gutter: stable;
+  margin-right: calc(-5 * var(--px));
   display: flex;
   flex-direction: column;
   gap: calc(var(--panel-row-gap) * var(--px));
 }
-/* the last row fades out where the list scrolls on (panel.js marks it) */
-.panel-list.scrolls {
-  mask-image: linear-gradient(#000 calc(100% - 24 * var(--px)), #0000);
+/* the panel's scroll bars: no arrow buttons and no track, only a thin translucent white bar that shows while the
+   mouse is over the list, while it scrolls (dom.js quietScrollbar adds .scrolling) and while it is held. It can be
+   grabbed and pulled over twice its drawn width (10 frame px; the bar is drawn 5 wide in the middle). Chrome and Edge
+   draw it from the ::-webkit-scrollbar parts (and ignore them once scrollbar-width or scrollbar-color is set), so
+   those two are only for the other browsers */
+.scroll-quiet::-webkit-scrollbar {
+  width: calc(10 * var(--px));
+  height: calc(10 * var(--px));
+  background: transparent;
+}
+.scroll-quiet::-webkit-scrollbar-button {
+  display: none;
+}
+.scroll-quiet::-webkit-scrollbar-track,
+.scroll-quiet::-webkit-scrollbar-corner {
+  background: transparent;
+}
+.scroll-quiet::-webkit-scrollbar-thumb {
+  border: calc(2.5 * var(--px)) solid transparent;
+  border-radius: 99px;
+  background: transparent;
+  background-clip: padding-box;
+}
+.scroll-quiet:hover::-webkit-scrollbar-thumb,
+.scroll-quiet.scrolling::-webkit-scrollbar-thumb,
+.scroll-quiet::-webkit-scrollbar-thumb:active {
+  background-color: var(--panel-scroll-thumb);
+}
+@supports not selector(::-webkit-scrollbar) {
+  .scroll-quiet {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+  .scroll-quiet:hover,
+  .scroll-quiet.scrolling {
+    scrollbar-color: var(--panel-scroll-thumb) transparent;
+  }
+}
+/* while more of the list is below (panel.js marks it): the last row seen fades a little, to 40% at the very bottom */
+.panel-list.more-below {
+  mask-image: linear-gradient(#000 calc(100% - 24 * var(--px)), #0006);
 }
 .panel-empty {
   margin: 0;
@@ -852,27 +851,23 @@ body.idle .bar {
 .layer-chip:empty {
   display: none;
 }
+/* the volume bar, as in the design: no knob; the filled part is round where the bar starts and square where it ends */
 .layer-bar {
   flex: 1;
   position: relative;
-  height: calc(4 * var(--px));
+  height: calc(var(--panel-track-height) * var(--px));
   border-radius: 99px;
+  overflow: hidden;
   background: var(--panel-track);
 }
 .layer-fill {
   position: absolute;
   inset: 0 auto 0 0;
-  border-radius: inherit;
   background: var(--panel-fill);
 }
-.layer-thumb {
-  position: absolute;
-  top: 50%;
-  width: calc(14 * var(--px));
-  height: calc(14 * var(--px));
-  border-radius: 50%;
-  background: var(--panel-thumb);
-  transform: translate(-50%, -50%);
+/* a layer you cannot hear now: its filled part turns grey too, as in the design */
+.layer-row.silent .layer-fill {
+  filter: grayscale(1);
 }
 .layer-value {
   flex: none;
@@ -882,12 +877,18 @@ body.idle .bar {
   font-variant-numeric: tabular-nums;
   color: var(--panel-sub);
 }
-.panel-tab {
+/* on the right edge, always (they fit in the panel's right margin): the panel's on/off tab, the labels' under it */
+.edge-tabs {
   position: absolute;
-  right: 0;
+  right: calc(0px - var(--edge-x));
   top: 50%;
   z-index: 6;
   transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: calc(10 * var(--px));
+}
+.panel-tab {
   writing-mode: vertical-rl;
   font-size: calc(13 * var(--px));
   font-weight: 600;
@@ -896,6 +897,42 @@ body.idle .bar {
   border: 1px solid var(--panel-edge);
   border-right: 0;
   border-radius: calc(12 * var(--px)) 0 0 calc(12 * var(--px));
+}
+/* an on/off tab (the panel's, the labels'): its dot and word light up while it is on */
+.tab-toggle {
+  display: flex;
+  align-items: center;
+  gap: calc(8 * var(--px));
+}
+.tab-toggle i {
+  flex: none;
+  width: calc(6 * var(--px));
+  height: calc(6 * var(--px));
+  border-radius: 50%;
+  background: #ffffff33;
+}
+.tab-toggle[aria-pressed='true'] {
+  color: var(--panel-text);
+}
+.tab-toggle[aria-pressed='true'] i {
+  background: var(--title-dot);
+  box-shadow: 0 0 calc(6 * var(--px)) var(--title-dot);
+}
+/* the panel pouring out of its tab or back in (genie.js): a copy of the panel per strip, bent onto the funnel. The
+   layer ends in the middle of the tab, so what has gone past it is inside the tab; the copies skip the blur behind
+   them (two dozen blurs a frame), the card's own color is the same */
+.genie {
+  position: absolute;
+  z-index: 6;
+  overflow: hidden;
+  pointer-events: none;
+}
+.genie .genie-strip {
+  inset: auto;
+  margin: 0;
+  transform-origin: 0 0;
+  backdrop-filter: none;
+  will-change: transform;
 }
 /* the camera box: wide as in the design; the 4:3 picture fits inside whole (the box is there to show whether the
    whole body is seen, so nothing is cut off), with the line saying so over its bottom left */
@@ -933,23 +970,18 @@ body.idle .bar {
   border-radius: 50%;
 }
 
-/* Saved timeline results remain visible independently of the auto-hiding toolbar: a section of the right panel card,
-   closed at first (open, it leaves the layer list little room beside the camera box),
-   between the layers and the camera box (it folds with the panel) */
+/* the saved timeline's analysis (Project analysis), in the debug view: open at first; the debug view scrolls itself */
 .timeline-analysis {
-  flex: none;
   box-sizing: border-box;
-  border: 1px solid var(--panel-row-border); border-radius: calc(16 * var(--px));
-  padding: calc(10 * var(--px)) calc(16 * var(--px)); color: var(--panel-text);
-  font: calc(12 * var(--px))/1.5 var(--font);
+  margin: 8px 0;
+  border: 1px solid #ffffff26;
+  border-radius: 12px;
+  padding: 8px 12px;
+  color: var(--panel-text);
 }
 .timeline-analysis summary { cursor: pointer; font-weight: 600; }
-.timeline-analysis summary span { display: block; font-weight: 400; font-size: calc(11 * var(--px)); color: var(--panel-sub); }
-#timeline-analysis-content { max-height: calc(var(--analysis-max-height) * var(--px)); overflow: auto; scrollbar-width: thin; }
-.timeline-analysis p { margin: 10px 0; }
-.timeline-analysis .analysis-row { display: flex; justify-content: space-between; gap: 12px; margin: 5px 0; }
-.timeline-analysis .analysis-note { color: var(--panel-sub); font-size: calc(11 * var(--px)); }
-.timeline-analysis .chip { margin-top: 8px; }
-@media (max-width: 600px) {
-  #timeline-analysis-content { max-height: 22vh; }
-}
+.timeline-analysis summary span { display: block; font-weight: 400; font-size: 11.5px; color: var(--panel-sub); }
+.timeline-analysis p { margin: 8px 0; }
+.timeline-analysis .analysis-row { display: flex; justify-content: space-between; gap: 12px; margin: 4px 0; }
+.timeline-analysis .analysis-note { color: var(--panel-sub); font-size: 11.5px; }
+.timeline-analysis .chip { margin-top: 6px; }

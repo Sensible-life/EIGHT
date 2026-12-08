@@ -1,18 +1,19 @@
 import { $ } from './dom.js';
-import { layerRows, stemName, songLine } from './music-data.js';
+import { createGenie } from './genie.js';
+import { layerRows, stemName } from './music-data.js';
 import { bodyInFrame, drawSkeleton } from './skeleton.js';
 
 const DOT = { whole: '#7ee2b8', partial: '#ffd27a', none: '#ff8fa3' };
 
 /** The right panel: the phone's layer list (CompactLayerMixer, in the display's dark colors), view only, with the
- * camera check below it. Folds to a tab on the right edge (M); the choice is kept per browser. */
+ * camera check below it. Folds to a tab on the right edge (M), with the labels' tab under it; the choice is kept per
+ * browser. */
 const EMPTY = Symbol('empty line'); // not a stem list: a song with no layers ('') must not count as it
 
 export function createPanel({ getWords }) {
   const panel = $('panel'),
-    tab = $('panel-tab'),
-    list = $('panel-list'),
-    song = $('panel-song');
+    tab = $('panel-tab'), // on the right edge, always: pressed while the panel is open
+    list = $('panel-list');
   let music = null,
     open = true,
     built = null, // the stems the rows were built for, or EMPTY while the empty line shows
@@ -27,17 +28,27 @@ export function createPanel({ getWords }) {
   try {
     open = localStorage.getItem('eight.panel') !== '0';
   } catch {}
-  // the bottom fade only when the list runs on past its box (it would dim a last row that fits)
-  const checkOverflow = () => list.classList.toggle('scrolls', list.scrollHeight > list.clientHeight + 1);
+  // the bottom fade only while more of the list is below (it would dim a last row that fits, or the last row once the
+  // list is scrolled to its end)
+  const checkOverflow = () =>
+    list.classList.toggle('more-below', list.scrollTop + list.clientHeight < list.scrollHeight - 1);
   addEventListener('resize', checkOverflow);
-  const setOpen = (on) => {
+  list.addEventListener('scroll', checkOverflow, { passive: true });
+  const genie = createGenie(panel, tab);
+  // moving: it pours out of the tab or back in (genie.js); at load it is just where it was left
+  const setOpen = (on, moving = false) => {
     open = on;
-    panel.classList.toggle('folded', !on);
-    tab.classList.toggle('hidden', on);
-    if (on) requestAnimationFrame(checkOverflow); // sizes are known once it is shown again
+    tab.setAttribute('aria-pressed', String(on));
     try {
       localStorage.setItem('eight.panel', on ? '1' : '0');
     } catch {}
+    if (on) panel.classList.remove('folded'); // laid out, so it can be measured; hidden while it pours out
+    const settle = () => {
+      panel.classList.toggle('folded', !open);
+      if (open) requestAnimationFrame(checkOverflow); // sizes are known once it is shown again
+    };
+    if (moving) genie.run(on, settle);
+    else settle();
   };
 
   function buildRows(rows) {
@@ -47,7 +58,7 @@ export function createPanel({ getWords }) {
       el.className = 'layer-row';
       el.innerHTML =
         '<span class="layer-name"></span><span class="layer-chip"></span>' +
-        '<span class="layer-bar"><i class="layer-fill"></i><b class="layer-thumb"></b></span><span class="layer-value"></span>';
+        '<span class="layer-bar"><i class="layer-fill"></i></span><span class="layer-value"></span>';
       el.dataset.stem = row.stem;
       list.append(el);
     }
@@ -64,10 +75,8 @@ export function createPanel({ getWords }) {
     const w = getWords().panel;
     renderBody();
     $('panel-title').textContent = w.title;
-    $('panel-fold').textContent = w.fold;
-    tab.textContent = w.tab;
+    $('panel-tab-text').textContent = w.tab;
     if (!music) {
-      song.classList.add('hidden');
       if (built !== EMPTY) {
         list.textContent = '';
         const empty = document.createElement('p');
@@ -78,8 +87,6 @@ export function createPanel({ getWords }) {
       list.firstChild.textContent = w.empty;
       return;
     }
-    song.classList.remove('hidden');
-    song.textContent = songLine(music, w);
     const rows = layerRows(music);
     // Rows are rebuilt only when the layers themselves change; otherwise only their words and widths move
     // (this runs four times a second while the song plays).
@@ -91,13 +98,11 @@ export function createPanel({ getWords }) {
       el.children[0].textContent = stemName(row.stem, w);
       el.children[1].textContent = row.muted ? w.mute : row.solo ? w.solo : '';
       el.querySelector('.layer-fill').style.width = pct;
-      el.querySelector('.layer-thumb').style.left = pct;
       el.children[3].textContent = `${row.volume}%`;
     });
   }
 
-  $('panel-fold').onclick = () => setOpen(false);
-  tab.onclick = () => setOpen(true);
+  tab.onclick = () => setOpen(!open, true);
   setOpen(open);
   render();
   return {
@@ -106,7 +111,7 @@ export function createPanel({ getWords }) {
       render();
     },
     render,
-    toggle: () => setOpen(!open),
+    toggle: () => setOpen(!open, true),
     camera: {
       show(on) {
         cameraOn = on;

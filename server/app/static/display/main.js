@@ -1,5 +1,5 @@
 import { createAnalysisSummary } from './analysis-summary.js';
-import { $, fill } from './dom.js';
+import { $, fill, quietScrollbar } from './dom.js';
 import { TEXT } from './messages.js';
 import { createDisplaySession } from './session.js';
 import { createLabels } from './labels.js';
@@ -33,11 +33,9 @@ try {
 } catch {}
 const T = () => TEXT[lang];
 
-// ---- the 8's labels (L): each part, on the dancer's own side (the screen is a mirror), with what it is doing ----
-const { drawLabels } = createLabels({ getWords: () => T().label, isVisible: () => labelsOn });
-const lackingOf = (data) => (Array.isArray(data?.body?.underused) ? data.body.underused : []);
-const redrawLabels = () =>
-  drawLabels(state.lastData?.parts, state.lastData?.space, lackingOf(state.lastData), true, state.lastData?.timelineUsage);
+// ---- the 8's labels (L): each limb's name, on the dancer's own side (the screen is a mirror) ----
+const { drawLabels, showShares } = createLabels({ getWords: () => T().label, isVisible: () => labelsOn });
+const redrawLabels = () => drawLabels(true);
 
 // ---- the character: "..." while it asks (one dot fills per second of an O), then the idea or a short answer ----
 let proposalEvidence = null, evidenceKey = null;
@@ -78,10 +76,10 @@ const clear = (key) => {
   clearTimeout(timer);
   setStatus(key, false);
   state.lastData = null;
-  drawLabels(null, null, []);
   intervention.render();
   paintEight(null);
   setShares(null);
+  showShares(null);
   if (state.debugOpen) roomDebug(null);
 };
 
@@ -110,6 +108,8 @@ setInterval(() => {
 const inspector = createInspector({ room: session.room, setSubscription: enabled => send({ type: 'debug_enabled', enabled }) });
 const analysisSummary = createAnalysisSummary($('timeline-analysis-content'));
 $('timeline-analysis-inspect').onclick = () => inspector.openLayers();
+// the panel's scroll bars show only while their lists scroll
+for (const el of document.querySelectorAll('.scroll-quiet')) quietScrollbar(el);
 // Debug: the character says when the server's intervention conditions are met (no suggestion is made).
 const candidate = createCandidateBubble({ getWords: T, getEligibility: () => state.lastData?.interventionEligibility });
 const study = createStudyPanel({ send, onChange: () => intervention.render() });
@@ -158,9 +158,10 @@ function render(data) {
   if (Object.hasOwn(data, 'timelineUsage')) $('mode').textContent += data.timelineUsage ? ' · PROJECT TIMELINE' : ' · NO TIMELINE DATA';
   else if (Object.hasOwn(data, 'latestTakeUsage')) $('mode').textContent += data.latestTakeUsage ? ' · LATEST SAVED TAKE' : ' · NO TAKE DATA';
   else if (Object.hasOwn(data, 'projectRecordedUsage')) $('mode').textContent += data.projectRecordedUsage ? ' · PROJECT SAVED TAKES' : ' · PROJECT DATA UNAVAILABLE';
-  drawLabels(data.active ? data.parts : null, data.active ? data.space : null, data.active ? lackingOf(data) : [], false, data.timelineUsage);
   paintEight(data);
-  setShares(limbShares(data, eightNow())); // the orbit tilts toward the limbs the 8 paints pink
+  const shares = limbShares(data, eightNow()); // the same shares the 8 is painted from
+  setShares(shares); // the orbit tilts toward the limbs the 8 paints pink
+  showShares(shares); // and each label says how much its limb was used
   intervention.render();
   if (state.debugOpen) roomDebug(data);
   timer = setTimeout(() => clear('waiting'), 3000);
@@ -201,7 +202,7 @@ addEventListener('pagehide', () => {
   view?.close();
 });
 
-// ---- controls: shown while the mouse moves; the cursor hides with them ----
+// ---- the cursor hides when the mouse rests (not while it is over the controls) ----
 {
   let idle;
   const wake = () => {
@@ -235,7 +236,8 @@ for (const k of ['ghost', 'comet', 'spark'])
     setFxChips();
   };
 
-// ---- labels (L) and the debug view (D): each remembered per browser ----
+// ---- labels (L, the tab under "Music layers", or the bar's chip): remembered per browser; the debug view (D) and the
+// control bar (F12) ----
 let labelsOn = false;
 const remember = (key, on) => {
   try {
@@ -253,10 +255,11 @@ const setLabels = (on) => {
   labelsOn = on;
   $('labels').classList.toggle('on', on);
   $('labels-toggle').setAttribute('aria-pressed', String(on));
+  $('labels-tab').setAttribute('aria-pressed', String(on));
   remember('eight.labels', on);
   if (on) redrawLabels();
 };
-// the debug view starts closed on every load (it is not remembered): F12, its chip in the bar, or its Close button
+// the debug view starts closed on every load (it is not remembered): D, its chip in the bar, or its Close button
 const setDebug = (on) => {
   state.debugOpen = on;
   $('debug').classList.toggle('closed', !on);
@@ -264,8 +267,17 @@ const setDebug = (on) => {
   if (on) roomDebug(state.lastData);
 };
 $('labels-toggle').onclick = () => setLabels(!labelsOn);
+$('labels-tab').onclick = () => setLabels(!labelsOn); // the tab under "Music layers" on the right edge
 $('debug-toggle').onclick = () => setDebug(!state.debugOpen);
 $('debug-close').onclick = () => setDebug(false);
+// the control bar starts hidden on every load: F12 opens and closes it, and so does its Close button
+let barOpen = false;
+const setBar = (on) => {
+  barOpen = on;
+  $('bar').classList.toggle('closed', !on);
+  if (!on && $('bar').contains(document.activeElement)) document.activeElement.blur();
+};
+$('bar-close').onclick = () => setBar(false);
 
 // The debug view can be dragged by its header (or moved with the arrow keys); double-click puts it back in the corner.
 // The spot is remembered per browser and kept inside the window.
@@ -290,15 +302,16 @@ $('debug-webcam').classList.toggle('hidden', !webcam && !isDemo);
 $('debug-inputs').classList.toggle('hidden', isDemo);
 $('video').classList.toggle('hidden', isDemo);
 addEventListener('keydown', (e) => {
-  // F12 opens and closes the debug view (and so does not open the browser's developer tools; Ctrl+Shift+I still does)
+  // F12 opens and closes the control bar (and so does not open the browser's developer tools; Ctrl+Shift+I still does)
   if (e.key === 'F12' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
     e.preventDefault();
-    setDebug(!state.debugOpen);
+    setBar(!barOpen);
     return;
   }
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || $('analysis-inspector').open || e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key.toLowerCase();
-  if (k === 'l') setLabels(!labelsOn);
+  if (k === 'd') setDebug(!state.debugOpen);
+  else if (k === 'l') setLabels(!labelsOn);
   else if (k === 'y') answer('accept');
   else if (k === 'n') answer('dismiss');
   else if (k === 'm') panel.toggle();
@@ -329,8 +342,10 @@ function applyLang() {
   $('title-main').textContent = w.heading.main;
   $('title-sub').textContent = w.heading.sub;
   $('labels-toggle').textContent = w.labels;
+  $('labels-tab-text').textContent = w.labelsTab;
   $('debug-toggle').textContent = w.debug;
   $('debug-close').textContent = w.close;
+  $('bar-close').textContent = w.barClose;
   $('demo-link').textContent = w.demo;
   $('status').textContent = w.status[statusKey] ?? statusKey;
   setToggle();
