@@ -104,6 +104,25 @@ export function roomDebug(data) {
         : '—',
     ],
     ['Live less used', b ? b.underused.join(' · ') || 'none' : '—'],
+    // genre suggestions (server/genres/): the words the camera's last 90 s of dancing gives, and the line it would say
+    [
+      'Genre words (last 90 s)',
+      data?.movementWords
+        ? data.movementWords.enough
+          ? ['arms', 'legs', 'any']
+              .map((k) => `${k}: ${data.movementWords.words[k].join(', ') || '—'}`)
+              .join(' · ') + ` (${data.movementWords.samples} moving samples)`
+          : `not enough dancing yet (${data.movementWords.samples} moving samples, needs 6)`
+        : '—',
+    ],
+    [
+      'Genre next line',
+      data?.movementWords
+        ? data.movementWords.next
+          ? `${data.movementWords.genre}: ${data.movementWords.next.ko}${data.movementWords.next.conds.length ? ` [${data.movementWords.next.conds.join('·')}]` : ''} ${data.movementWords.next.matched ? '✓ matched' : '(no condition matched: plain line)'}`
+          : 'no genre set (Genre above)'
+        : '—',
+    ],
     [
       'Live movement',
       m

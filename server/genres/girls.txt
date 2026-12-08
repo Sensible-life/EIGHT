@@ -1,6 +1,6 @@
-# 걸스 (Girls hip-hop)
-[다리] 같은 발을 한 번 더 디뎌서 변주를 줘 볼까요? | How about stepping on the same foot once more for a twist?
-[전체] 골반이나 가슴으로 웨이브를 넣어 볼까요? | How about a wave through your hips or chest?
-[다리] 골반을 반 박자 늦게 써 볼까요? | How about moving your hips half a beat later?
+# 걸스 (Girls hip-hop). 형식과 조건 단어는 README.md
+[다리·step·반복] 같은 발을 한 번 더 디뎌서 변주를 줘 볼까요? | How about stepping on the same foot once more for a twist?
+[전체·!smooth] 골반이나 가슴으로 웨이브를 넣어 볼까요? | How about a wave through your hips or chest?
+[다리·onbeat] 골반을 반 박자 늦게 써 볼까요? | How about moving your hips half a beat later?
 [팔] 손목이나 어깨로 작은 디테일을 넣어 볼까요? | How about a small detail with your wrist or shoulder?
 [다리] 다운으로 무게를 아래로 실어 볼까요? | How about sinking your weight down?
