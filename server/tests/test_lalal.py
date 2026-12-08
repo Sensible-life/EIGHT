@@ -101,6 +101,37 @@ class LalalTests(unittest.TestCase):
         with self.assertRaisesRegex(LalalError, "초과"):
             api.wait("task")
 
+    def test_http_error_preserves_details_without_retry_or_credentials(self):
+        api = LalalClient("test-license")
+        payload = {"detail": [
+            {"msg": "Not enough minutes: available 2.36", "input": "private-input"},
+            {"message": "test-license token=other-secret https://example.test/private"},
+        ], "headers": {"X-License-Key": "test-license"}}
+        with patch("app.lalal.requests.post", return_value=response(payload, 400)) as post:
+            with self.assertRaises(LalalError) as error:
+                api.split_multiple("source", "clear_cut")
+        message = str(error.exception)
+        self.assertIn("HTTP 400", message)
+        self.assertIn("Not enough minutes: available 2.36", message)
+        for secret in ("test-license", "private-input", "other-secret", "example.test"):
+            self.assertNotIn(secret, message)
+        post.assert_called_once()
+
+    def test_http_error_fallback_and_bounded_detail(self):
+        api = LalalClient("test-license")
+        html = response(status=400)
+        html.json.side_effect = ValueError("not JSON")
+        for result in (html, response({"input": "private"}, 400)):
+            with patch("app.lalal.requests.post", return_value=result):
+                with self.assertRaisesRegex(LalalError, "HTTP 400: 요청에 실패했습니다"):
+                    api.split_multiple("source", "clear_cut")
+        payload = {"detail": "x" * 490 + "test-license" + "x" * 1000}
+        with patch("app.lalal.requests.post", return_value=response(payload, 400)):
+            with self.assertRaises(LalalError) as error:
+                api.split_multiple("source", "clear_cut")
+        self.assertLess(len(str(error.exception)), 600)
+        self.assertNotIn("test-", str(error.exception))
+
     def test_missing_key_and_invalid_options_are_rejected_before_queueing(self):
         count = len(job_store.JOBS)
         with patch.dict(os.environ, {"LALAL_API_KEY": ""}):

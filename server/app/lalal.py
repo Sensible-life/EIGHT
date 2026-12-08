@@ -7,6 +7,7 @@ sequentially from its remainder. Optional lead/back vocals are split first.
 from __future__ import annotations
 
 import os
+import re
 import tempfile
 import time
 from pathlib import Path
@@ -36,6 +37,38 @@ class LalalError(RuntimeError):
     pass
 
 
+def _error_detail(response, license_key: str) -> str:
+    """Extract bounded diagnostic fields, never echoed inputs or whole response bodies."""
+    try:
+        payload = response.json()
+    except ValueError:
+        return ""
+
+    def messages(value, depth=0):
+        if depth > 4:
+            return []
+        if isinstance(value, str):
+            return [value]
+        if isinstance(value, list):
+            return [message for item in value[:5] for message in messages(item, depth + 1)]
+        if isinstance(value, dict):
+            return [message for field in ("detail", "message", "msg", "error", "code")
+                    if field in value for message in messages(value[field], depth + 1)]
+        return []
+
+    if not isinstance(payload, dict):
+        return ""
+    detail = " | ".join(dict.fromkeys(messages(payload)))
+    # Redact before truncation so a key spanning the cutoff cannot leak a prefix.
+    detail = detail.replace(license_key, "[redacted]") if license_key else detail
+    detail = re.sub(r"https?://\S+", "[url omitted]", detail)
+    detail = re.sub(
+        r"(?i)\b(?:x-license-key|api[_ -]?key|license[_ -]?key|token|authorization)"
+        r"\b[\s\"']*[:=][\s\"']*[^\s,;\"'}]+", "[credential omitted]", detail,
+    )
+    return " ".join(detail.split())[:500]
+
+
 class LalalClient:
     def __init__(self, license_key: str, poll_interval: float = 5, timeout: float = 1800):
         if not license_key.strip():
@@ -53,13 +86,15 @@ class LalalClient:
                 **kwargs,
             ) as response:
                 if not response.ok:
-                    # Don't expose third-party response bodies or request headers to app/logs.
                     hint = {
                         403: "API 키 또는 이용 권한을 확인해 주세요.",
                         402: "처리 잔여량을 확인해 주세요.",
                         429: "요청 한도를 초과했습니다. 잠시 후 다시 시도해 주세요.",
                     }.get(response.status_code, "요청에 실패했습니다.")
-                    raise LalalError(f"LALAL.AI {endpoint} HTTP {response.status_code}: {hint}")
+                    detail = _error_detail(response, self.headers["X-License-Key"])
+                    raise LalalError(
+                        f"LALAL.AI {endpoint} HTTP {response.status_code}: {detail or hint}"
+                    )
                 return response.json()
         except (requests.RequestException, ValueError):
             raise LalalError(f"LALAL.AI {endpoint} 연결 또는 응답 오류") from None
