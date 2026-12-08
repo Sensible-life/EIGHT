@@ -53,7 +53,7 @@ assert.equal(original.drums.muted, true);
 console.log('PASS: watch mute, solo and master controls');
 const { isWatchTransportAction, isWatchReviewAction } = require('./load-ts.cjs')('src/audio/watchTransport.ts');
 assert.ok(isWatchTransportAction('rate'));
-for (const action of ['play', 'pause', 'save', 'retake']) assert.ok(isWatchReviewAction(action));
+for (const action of ['play', 'pause', 'save', 'discard', 'retake']) assert.ok(isWatchReviewAction(action));
 for (const action of [null, 'delete', { action: 'save' }]) assert.equal(isWatchReviewAction(action), false);
 console.log('PASS watch speed and review command validation');
 const { isWatchReviewCommand } = require('./load-ts.cjs')('src/audio/watchTransport.ts');

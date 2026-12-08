@@ -16,10 +16,12 @@ def parse_attempts(value):
     if not isinstance(value,list) or len(value)>100: return None
     out=[]
     for item in value:
-        if not isinstance(item,dict) or set(item)!={'startedAt','endedAt','start','end','outcome'}: return None
+        if not isinstance(item,dict) or set(item)-{'reviewedAt'}!={'startedAt','endedAt','start','end','outcome'}: return None
         if any(type(item[k]) not in (int,float) or not math.isfinite(item[k]) for k in ('startedAt','endedAt','start','end')): return None
         if not (0 <= item['startedAt'] <= item['endedAt'] <= 1e15 and 0 <= item['start'] < item['end'] <= 86400): return None
         if item['outcome'] not in ('recorded','saved','discarded','error'): return None
+        if 'reviewedAt' in item and (type(item['reviewedAt']) not in (int,float) or not math.isfinite(item['reviewedAt'])
+                                    or not item['endedAt']<=item['reviewedAt']<=1e15 or item['outcome'] not in ('saved','discarded')): return None
         out.append(dict(item))
     return out
 
@@ -120,7 +122,7 @@ def distant_repetition(summary):
     return {key: summary[key] for key in ('status', 'revision', 'threshold', 'requiredOccurrences', 'minDistanceCounts', 'reference', 'current', 'groups', 'candidate')}
 
 
-def evaluate(state, *, attempts, recording, camera_fresh, movement, now, wall_ms=None, timeline_repetition=None):
+def evaluate(state, *, attempts, recording, camera_fresh, movement, now, wall_ms=None, timeline_repetition=None, required_takes=3):
     """Returns auditable candidates, never opens the character or changes policy state."""
     wall_ms = time.time() * 1000 if wall_ms is None else wall_ms
     wait = _positive_config('INTERVENTION_WAIT_SECONDS',30)
@@ -140,13 +142,14 @@ def evaluate(state, *, attempts, recording, camera_fresh, movement, now, wall_ms
     elif state.get('still_since') is None: state['still_since'] = now
     still = max(0,now-state['still_since']) if state.get('still_since') is not None else 0
     reasons=[]
-    if not recording and len(same)>=3: reasons.append('same_section_three_takes')
+    if not recording and len(same)>=required_takes:
+        reasons.append('same_section_one_take' if required_takes == 1 else 'same_section_three_takes')
     if not recording and seconds is not None and seconds>=wait: reasons.append('time_since_last_take')
     if idle and still>=wait: reasons.append('stillness')
     distant = distant_repetition(timeline_repetition)
     if not recording and distant.get('candidate'): reasons.append('distant_repetition')
     return {'mode':'diagnostic_only','candidate':bool(reasons),'reasons':reasons,'recording':bool(recording),
-            'sameSection':{'count':len(same),'required':3,'range':{'start':last['start'],'end':last['end']} if last else None},
+            'sameSection':{'count':len(same),'required':required_takes,'range':{'start':last['start'],'end':last['end']} if last else None},
             'sinceLastTakeSeconds':round(seconds,1) if seconds is not None else None,
             'stillSeconds':round(still,1) if idle else None,'waitSeconds':wait,
             'cameraStatus':'tracking' if camera_fresh else 'unavailable',

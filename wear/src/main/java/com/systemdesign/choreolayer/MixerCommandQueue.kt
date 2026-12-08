@@ -99,7 +99,7 @@ internal class MixerCommandQueue(private val onPending: (String) -> Unit = {}) {
         if (
             session != expectedSession ||
                 take.isBlank() ||
-                action !in listOf("play", "pause", "save", "retake")
+                action !in listOf("play", "pause", "save", "discard", "retake")
         )
             return
         if (

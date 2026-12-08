@@ -14,8 +14,8 @@ class Socket:
     async def send_text(self, text): self.packets.append(json.loads(text))
 
 
-def take(end, start=10, stop=18, outcome='recorded'):
-    return dict(startedAt=end-500, endedAt=end, start=start, end=stop, outcome=outcome)
+def take(end, start=10, stop=18, outcome='saved'):
+    return dict(startedAt=end-500, endedAt=end, start=start, end=stop, outcome=outcome, **({'reviewedAt':end} if outcome in ('saved','discarded') else {}))
 
 
 class StudyTests(unittest.IsolatedAsyncioTestCase):
@@ -39,15 +39,16 @@ class StudyTests(unittest.IsolatedAsyncioTestCase):
 
     def proposal(self): return self.state['manual_intervention'].pending
 
-    async def test_three_takes_settle_no_spam_and_response_log(self):
-        attempts = [take(2000), take(3000), take(4000)]
-        await self.observe(attempts[:2], 2)
+    async def test_one_ut_take_settle_no_spam_and_response_log(self):
+        attempts = [take(2000)]
+        await self.observe([], 0)
         self.assertIsNone(self.proposal())
-        await self.observe(attempts, 3)
-        self.assertIsNone(self.proposal())
-        await self.observe(attempts, 5)
+        await self.observe(attempts, 1)
         p = self.proposal()
-        self.assertEqual(p['decision']['triggerReasons'], ['same_section_three_takes'])
+        self.assertEqual(p['decision']['triggerReasons'], ['same_section_one_take'])
+        self.assertEqual(snapshot(self.state)['value']['required'],1)
+        self.assertEqual(snapshot(self.state)['value']['rules']['sameRangeTakes'],1)
+        self.assertEqual(p['decision']['timingEvidence']['sameSection']['required'],1)
         self.assertIn('10%', p['reason'])
         self.assertNotIn('similar', p['title'])
         self.assertEqual(self.packet['agent']['proposal'], None)
@@ -63,6 +64,7 @@ class StudyTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any(c['responseEvidence']['dismiss'] > 0 and c['factors']['preference'] < 0 for c in self.proposal()['decision']['candidates']), 'skip lowers utility without forcing an unrelated axis')
 
     async def test_wait_is_an_independent_trigger_not_three_takes_only(self):
+        await self.phase('off')
         await self.observe([take(2000)], 31)
         await self.observe([take(2000)], 33)
         self.assertEqual(self.proposal()['decision']['triggerReasons'], ['time_since_last_take'])
@@ -115,7 +117,7 @@ class StudyTests(unittest.IsolatedAsyncioTestCase):
         takes = [take(900), take(2000), take(2000), take(3000, outcome='error'), take(4000, 30, 38)]
         await self.observe(takes, 4)
         self.assertEqual(snapshot(self.state)['value']['count'], 1)
-        self.assertIsNone(self.proposal())
+        self.assertIsNotNone(self.proposal(), 'one reviewed UT take is sufficient')
         self.context['projectId'] = 'other'
         await self.observe(takes, 5)
         self.assertEqual(snapshot(self.state)['value']['count'], 0)
@@ -178,6 +180,54 @@ class StudyTests(unittest.IsolatedAsyncioTestCase):
         await self.observe(takes,7)
         self.assertIsNotNone(self.proposal())
 
+    async def test_first_ut_take_waits_for_analysis_without_needing_another_take(self):
+        self.state.pop('decision_context')
+        takes=[take(2000)]
+        await self.observe(takes,1);await self.observe(takes,3)
+        self.assertIsNone(self.proposal())
+        self.assertEqual(self.state['study']['eligibilityResult']['reasons'],['same_section_one_take'])
+        self.assertIsNone(self.state['study']['lastOfferedAt'])
+        self.state['decision_context']=decision_context()
+        await self.observe(takes,5)
+        self.assertIsNotNone(self.proposal())
+
+    async def test_normal_mode_still_needs_three_takes(self):
+        self.state.pop('study')
+        await self.observe([take(2000)],1);await self.observe([take(2000)],3)
+        self.assertIsNone(self.proposal())
+        self.assertEqual(snapshot(self.state)['value']['required'],3)
+
+    async def test_auto_saved_file_does_not_count_as_watch_save(self):
+        unreviewed=take(2000);unreviewed.pop('reviewedAt')
+        self.state['timeline_repetition']=repeated()
+        self.state['timeline_repetition']['current']['recordedAt']=2000
+        for now in (1,3,31,60):
+            await self.observe([unreviewed],now,still=True)
+            self.assertIsNone(self.proposal())
+            self.assertEqual(self.state['study']['eligibilityResult']['review']['status'],'awaiting_choice')
+        # Explicit Save releases the offer on this heartbeat, not two seconds later.
+        await self.observe([unreviewed|{'reviewedAt':62000}],61)
+        self.assertIsNotNone(self.proposal())
+        self.assertEqual(self.proposal()['decision']['timingEvidence']['review']['reviewedAt'],62000)
+
+    async def test_discard_releases_offer_but_new_recording_keeps_it_suppressed(self):
+        unreviewed=take(2000,outcome='recorded')
+        await self.observe([unreviewed],1)
+        self.assertIsNone(self.proposal())
+        discarded=unreviewed|{'outcome':'discarded','reviewedAt':3000}
+        await self.observe([discarded],2,recording=True)
+        self.assertIsNone(self.proposal())
+        next_take=take(4000,outcome='recorded')
+        await self.observe([discarded,next_take],3)
+        self.assertIsNone(self.proposal(),'old Discard must not release the new take review')
+        await self.observe([discarded,next_take|{'outcome':'saved','reviewedAt':5000}],4)
+        self.assertIsNotNone(self.proposal())
+
+    async def test_discard_without_retake_offers_immediately(self):
+        await self.observe([take(2000,outcome='recorded')],1)
+        await self.observe([take(2000,outcome='discarded')],1.25)
+        self.assertIsNotNone(self.proposal())
+
 
 class StudyRelayTests(unittest.TestCase):
     def test_phase_offer_phone_response_and_viewer_reconnect(self):
@@ -201,8 +251,6 @@ class StudyRelayTests(unittest.TestCase):
                     viewer.send_json({'type': 'study_phase', 'phase': 'intervention'})
                     until(viewer, lambda p: p.get('type') == 'study_state')
                     context.update(clock=1005000, interventionAttempts=[take(1002000), take(1003000), take(1004000)])
-                    send(); until(viewer, lambda p: p.get('study', {}).get('active'))
-                    rooms[room]['study']['settled'] = time.monotonic() - 2.5
                     send()
                     offered = until(viewer, lambda p: p.get('agent', {}).get('proposal', {}) and p.get('type') == 'manual_intervention')
                     pid = offered['agent']['proposal']['id']

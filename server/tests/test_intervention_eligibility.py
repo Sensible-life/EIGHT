@@ -27,6 +27,13 @@ class EligibilityTests(unittest.TestCase):
         result=self.check({},[attempt(1000),attempt(2000,20,24),attempt(3000,30,34)],now=3,wall=3000)
         self.assertEqual(result['sameSection']['count'],1); self.assertFalse(result['candidate'])
 
+    def test_review_timestamp_contract(self):
+        a=attempt(2000,outcome='saved')
+        self.assertEqual(parse_attempts([a|{'reviewedAt':3000}])[0]['reviewedAt'],3000)
+        for v in (float('nan'),True,1999,'3000'):
+            self.assertIsNone(parse_attempts([a|{'reviewedAt':v}]))
+        self.assertIsNone(parse_attempts([attempt(2000)|{'reviewedAt':3000}]))
+
 def summary(candidate=True, occurrences=3):
     match = {'motifId':'video-a','part':'arm_r','currentPart':'arm_l','mirrored':True,'similarity':.71,'timelineStart':10,'timelineEnd':12,'musicStart':10,'musicEnd':12}
     group = {'group':'arms','timelineStart':40,'timelineEnd':42,'musicStart':40,'musicEnd':42,'observedParts':['arm_l'],'occurrences':occurrences,'videos':1,'matches':[match]}

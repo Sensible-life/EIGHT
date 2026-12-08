@@ -178,6 +178,7 @@ export default function PlayerScreen({
   const {
     capturePhase,
     recordingVideo,
+    preparingRecording,
     videoNotice,
     recordCommand,
     recordElapsed,
@@ -497,8 +498,19 @@ export default function PlayerScreen({
   // [춤 시작] plays only when stopped: StemPlayer.play() while playing would jump back to the paused position.
   const playMusic = async (p: StemPlayer) => {
     await p.play();
-    markPlaybackStarted(p.position);
+    const take=markPlaybackStarted(p.position);
+    if(take)logPractice('recording',{take,value:'music_started',start:p.position,
+      ...(loopRange && p.position>=loopRange.start && p.position<loopRange.end ? {end:loopRange.end} : {})});
   };
+  // Pre-music footage is excluded by videoOffset. Music controls stay available
+  // until the first Play, after which the take maps to one continuous song range.
+  const toggleCapture = () => {
+    setTab('camera');
+    if(capturePhase==='recording'){requestRecord();return;}
+    if(capturePhase!=='idle' || transportLock.current || reviewActive.current)return;
+    void perform(async p=>{if(p.playing)await p.pause();requestRecord();});
+  };
+  const recordingMusic = recordingVideo && !preparingRecording;
   const reset = () => {
     setMix(initialMix(Object.keys(mix)));
     setMaster(0.8);
@@ -618,7 +630,7 @@ export default function PlayerScreen({
               recordCommand={recordCommand}
               recording={capturePhase === 'recording'}
               phase={capturePhase}
-              onRecord={requestRecord}
+              onRecord={toggleCapture}
               onMovementSample={(sample) => {
                 if (capturePhase !== 'recording' || sample?.recording !== true) return;
                 if (!sample || sample.alignment !== 'approximate' || !Number.isFinite(sample.at) || sample.at < 0 ||
@@ -725,17 +737,25 @@ export default function PlayerScreen({
             {loadedPlayer && (
               <WatchMixerCard
                 transport={{title:name,rate:playbackRate,playing,position:pos,duration,busy:!!watchPreview || transportBusy || capturePhase === 'starting' || capturePhase === 'stopping',loop:loopRange,loopA:watchLoopA}}
-                capture={{phase:capturePhase,elapsed:recordElapsed,review:reviewTake ? {id:reviewTake.id,status:reviewTake.status,duration:reviewTake.duration ?? Math.max(0,(reviewTake.end ?? 0)-(reviewTake.start ?? 0)),position:watchPreview?.id === reviewTake.id ? watchPreview.position : 0,playing:watchPreview?.id === reviewTake.id && watchPreview.playing} : null}}
+                capture={{phase:capturePhase,preparing:preparingRecording,elapsed:recordElapsed,review:reviewTake ? {id:reviewTake.id,status:reviewTake.status,duration:reviewTake.duration ?? Math.max(0,(reviewTake.end ?? 0)-(reviewTake.start ?? 0)),position:watchPreview?.id === reviewTake.id ? watchPreview.position : 0,playing:watchPreview?.id === reviewTake.id && watchPreview.playing} : null}}
                 onReview={(id, action) => {
                   if (id !== reviewTake?.id || capturePhase !== 'idle') return;
                   if (action === 'save') {
                     if (reviewTake.status === 'failed' && reviewTake.canRetry) retryTake(id);
-                    else if (reviewTake.status === 'saved') { void closeReview().then(()=>setDismissedReview(id)); }
+                    else if (reviewTake.status === 'saved') {
+                      void closeReview().then(()=>{
+                        setDismissedReview(id);
+                        logPractice('saved', {take:id,value:'review_confirmed'});
+                        onSnapshot?.(withTracking(tracking,latest.current));
+                      });
+                    }
                   }
-                  if (action === 'retake' && !transportLock.current) {
+                  if ((action === 'discard' || action === 'retake') && !transportLock.current) {
                     const start = reviewTake.start ?? pos;
                     void closeReview().then(() => {
                       setDismissedReview(id); logPractice('discard', {take:id}); removeTake(id);
+                      onSnapshot?.(withTracking(tracking,latest.current));
+                      if(action==='discard')return;
                       setTab('camera');
                       return perform(async p => { await p.seek(start); await playMusic(p); requestRecord(); });
                     });
@@ -748,15 +768,15 @@ export default function PlayerScreen({
                 }}
                 onTransport={async (action, value) => {
                   if (reviewActive.current || transportLock.current || capturePhase === 'starting' || capturePhase === 'stopping') return;
-                  if (action === 'loopA' && !recordingVideo) { setWatchLoopA(player.current?.position ?? pos); return; }
+                  if (action === 'loopA' && !recordingMusic) { setWatchLoopA(player.current?.position ?? pos); return; }
                   if (action === 'seek' || action === 'back' || action === 'forward') {
-                    if (recordingVideo) return;
+                    if (recordingMusic) return;
                     const target = action === 'seek' ? value : (player.current?.position ?? pos)+(action === 'back' ? -5 : 5);
                     if (target !== undefined && Number.isFinite(target)) await seek(Math.max(0, Math.min(duration, target)));
                     return;
                   }
                   await perform(async p => {
-                    if ((action === 'rate' || action === 'setRate') && !recordingVideo) {
+                    if ((action === 'rate' || action === 'setRate') && !recordingMusic) {
                       const rates = [.5,.75,1,1.25,1.5];
                       const next = action === 'setRate' ? value : rates[(rates.indexOf(p.playbackRate)+1)%rates.length];
                       if (next !== undefined && Number.isFinite(next) && next >= .5 && next <= 1.5) {
@@ -765,8 +785,8 @@ export default function PlayerScreen({
                     }
                     if (action === 'play' && !p.playing) await playMusic(p);
                     if (action === 'pause' && p.playing) { if (capturePhase === 'recording') requestRecord(); await p.pause(); }
-                    if (action === 'clearLoop' && !recordingVideo) { await p.setLoop(null); setLoopRange(null); setWatchLoopA(null); logPractice('loop',{value:'clear'}); }
-                    if (action === 'loopB' && !recordingVideo && watchLoopA !== null && p.position > watchLoopA + .2) {
+                    if (action === 'clearLoop' && !recordingMusic) { await p.setLoop(null); setLoopRange(null); setWatchLoopA(null); logPractice('loop',{value:'clear'}); }
+                    if (action === 'loopB' && !recordingMusic && watchLoopA !== null && p.position > watchLoopA + .2) {
                       const range={start:watchLoopA,end:p.position}; await p.setLoop(range); setLoopRange(range); logPractice('loop',{...range,value:'set'});
                     }
                   });
@@ -780,7 +800,7 @@ export default function PlayerScreen({
                   (capturePhase === 'idle' || capturePhase === 'recording')
                 }
                 recording={capturePhase === 'recording'}
-                onRecord={()=>{setWatchPreview(null);setTab('camera');if(capturePhase === 'recording') requestRecord(); else if(!transportLock.current) void perform(async p => { await playMusic(p); requestRecord(); });}}
+                onRecord={toggleCapture}
                 onSuggestion={resolveSuggestion}
                 onCommands={(commands) => {
                   if (reviewActive.current) return;
@@ -905,11 +925,12 @@ export default function PlayerScreen({
       <SessionTransport
         pointA={watchLoopA}
         onPointA={setWatchLoopA}
-        onRecord={()=>tab === 'mixer' ? setTab('camera') : requestRecord()}
+        onRecord={()=>tab === 'mixer' ? setTab('camera') : toggleCapture()}
         recordLabel={tab === 'mixer' ? 'Record' : capturePhase === 'recording' ? 'Stop recording' : 'Start recording'}
         capturePhase={capturePhase}
         recordElapsed={recordElapsed}
         recordingVideo={recordingVideo}
+        preparingRecording={preparingRecording}
         pos={pos}
         duration={duration}
         playing={playing}

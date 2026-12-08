@@ -19,9 +19,10 @@ export type WatchTransportState = {
   title?: string;
   rate?: number;
 };
-export type WatchReviewAction = 'play' | 'pause' | 'save' | 'retake';
+export type WatchReviewAction = 'play' | 'pause' | 'save' | 'discard' | 'retake';
 export type WatchCaptureState = {
   phase: string;
+  preparing?: boolean;
   elapsed: number;
   review: {
     id: string;
@@ -69,7 +70,7 @@ export function isWatchReviewAction(
 ): value is WatchReviewAction {
   return (
     typeof value === 'string' &&
-    ['play', 'pause', 'save', 'retake'].includes(value)
+    ['play', 'pause', 'save', 'discard', 'retake'].includes(value)
   );
 }
 

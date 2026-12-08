@@ -391,10 +391,10 @@ internal class MixerPanel(
                 }
                 content.addView(
                     row(
-                        button("Retake", "retake") {
+                        button("Discard", "discard") {
                             review()?.let {
-                                commands.enqueueReview(session, it.getString("id"), "retake")
-                                buttons["retake"]?.isEnabled = false
+                                commands.enqueueReview(session, it.getString("id"), "discard")
+                                buttons["discard"]?.isEnabled = false
                             }
                         },
                         button("Save", "save", true) {
@@ -544,6 +544,8 @@ internal class MixerPanel(
         val capture = capture()
         val review = review()
         val recording = input.optBoolean("recording")
+        val preparing = recording && capture.optBoolean("preparing")
+        val musicRecording = recording && !preparing
         if (recording && !wasRecording) page = "record"
         wasRecording = recording
         if (review != null && review.optString("id") != shownReview) {
@@ -596,7 +598,7 @@ internal class MixerPanel(
                     it.duration = duration
                     it.start = start
                     it.end = loop?.optDouble("end") ?: Double.NaN
-                    it.isEnabled = it.isSeeking || (!busy && !recording && duration > 0)
+                    it.isEnabled = it.isSeeking || (!busy && !musicRecording && duration > 0)
                     it.alpha = if (it.isEnabled) 1f else .4f
                     it.invalidate()
                 }
@@ -604,11 +606,11 @@ internal class MixerPanel(
                 buttons["play"]?.contentDescription = if (t.optBoolean("playing")) "Pause" else "Play"
                 buttons["play"]?.isEnabled = !busy
                 buttons["rate"]?.text = "${pendingRate ?: t.optDouble("rate", 1.0)}×${if (pendingRate != null) " …" else ""}"
-                buttons["rate"]?.isEnabled = !busy && !recording
+                buttons["rate"]?.isEnabled = !busy && !musicRecording
                 buttons["loopA"]?.text = if (start.isFinite()) "A ${time(start)}" else "Set A"
                 buttons["loopB"]?.text = if (loop != null) "B ${time(loop.optDouble("end"))}" else "Set B"
                 for (action in listOf("loopA", "loopB", "clearLoop")) buttons[action]?.isEnabled =
-                    !recording && !busy && pendingSeek == null &&
+                    !musicRecording && !busy && pendingSeek == null &&
                     (action != "loopB" || a.isFinite() && position > a + .2)
             }
             "record" -> {
@@ -624,6 +626,7 @@ internal class MixerPanel(
                         phase == "starting" || recordPendingAt != 0L && !recordPendingState ->
                             "Starting…"
                         phase == "stopping" || recordPendingAt != 0L -> "Stopping…"
+                        preparing -> "Choose music → Play"
                         recording -> "● Recording"
                         input.optBoolean("recordAvailable") -> "● Camera Ready"
                         else -> "Camera unavailable"

@@ -106,12 +106,12 @@ class MixerCommandQueueTest {
         queue.enqueueReview("old-session", "take-a", "save")
         queue.enqueueReview("session-a", "", "save")
         queue.enqueueReview("session-a", "take-a", "invalid")
-        repeat(10) { queue.enqueueReview("session-a", "take-a", "retake") }
+        repeat(10) { queue.enqueueReview("session-a", "take-a", "discard") }
         queue.enqueueReview("session-a", "take-b", "save")
         val commands = queue.drainFor("session-a")
         assertEquals(2, commands.size)
         assertEquals("take-a", commands[0]["takeId"])
-        assertEquals("retake", commands[0]["reviewAction"])
+        assertEquals("discard", commands[0]["reviewAction"])
         assertEquals("take-b", commands[1]["takeId"])
         queue.enqueueTransport("session-a", "rate")
         assertTrue(queue.drainFor("session-b").isEmpty())
