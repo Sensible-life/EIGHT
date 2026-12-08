@@ -9,4 +9,5 @@ fastapi
 uvicorn[standard]
 python-multipart
 requests>=2.32
+elevenlabs>=2.81  # the character's voice (display/speech.py)
 -r requirements-mood.txt

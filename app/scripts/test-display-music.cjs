@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const assert = require('node:assert/strict');
 (async () => {
   const source = fs.readFileSync('../server/app/static/display/music-data.js', 'utf8');
-  const { musicDigest, layerRows, stemName, formatTime, songLine, createMusicReceiver, DEMO_MUSIC } =
+  const { musicDigest, layerRows, stemName, createMusicReceiver, DEMO_MUSIC } =
     await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
 
   const L = (stem, volume, muted = false, solo = false) => ({ stem, volume, muted, solo });
@@ -24,13 +24,6 @@ const assert = require('node:assert/strict');
 
   assert.equal(stemName('보컬', { stems: {} }), '보컬', 'an unknown layer keeps its own name');
   assert.equal(stemName('drums', { stems: { drums: 'Drums' } }), 'Drums');
-  assert.equal(formatTime(84), '1:24');
-  assert.equal(formatTime(0), '0:00');
-  const words = { master: 'Master' };
-  assert.equal(songLine(A, words), 'Midnight Run · 1:24 / 3:40 · Master 80%');
-  assert.equal(songLine({ ...A, position: 0, duration: 0, playing: false }, words), 'Midnight Run · Master 80%',
-    'a song still loading has no length yet');
-  assert.equal(songLine(DEMO_MUSIC, words), 'Midnight Run · 1:24 / 3:40 · Master 80%');
   assert.equal(DEMO_MUSIC.layers.length, 7);
   assert.ok(DEMO_MUSIC.layers.some((l) => l.muted) && DEMO_MUSIC.layers.some((l) => l.volume > 100));
 
@@ -58,7 +51,7 @@ const assert = require('node:assert/strict');
   assert.equal(receiver.state(), null);
   assert.equal(states.at(-1), null);
   assert.deepEqual(receiver.status(), { rev: null, ageS: null, server: '—', local: 'waiting' });
-  console.log('PASS: display music digest, rows, song line and the check against the phone');
+  console.log('PASS: display music digest, rows and the check against the phone');
 })().catch((e) => {
   console.error(e);
   process.exitCode = 1;

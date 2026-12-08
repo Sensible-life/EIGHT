@@ -29,16 +29,6 @@ export function layerRows(state) {
 
 export const stemName = (stem, words) => words.stems?.[stem] ?? stem;
 
-export const formatTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-
-/** "Midnight Run · 1:24 / 3:40 · Master 80%"; without the times while the song has no length yet. */
-export function songLine(state, words) {
-  const master = `${words.master} ${state.master}%`;
-  return state.duration > 0
-    ? `${state.title} · ${formatTime(state.position)} / ${formatTime(state.duration)} · ${master}`
-    : `${state.title} · ${master}`;
-}
-
 /** Keeps the latest `music` from the room and answers each `music_check`: when this screen's copy differs from what
  * the phone sent, it asks the server for its copy again. */
 export function createMusicReceiver({ send, onState, now = () => Date.now() }) {

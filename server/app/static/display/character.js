@@ -4,7 +4,7 @@ import { DESIGN_TILT, EFFECT_DEFAULTS, targetTilt, NECK_STIFFNESS, tipStiffness 
 // The character: a droplet ghost that circles the 8 on two canvases, one behind the 8 (the far half of its orbit) and
 // one in front (the near half). Ported from the settled mockup (docs/superpowers/specs/2026-12-07-display-character-panel/
 // ghost-style-v12.html). Positions are px of the 1280 × 720 frame; the canvases are the stage's size × devicePixelRatio.
-// The orbit is not drawn; it tilts toward the limbs used most (character-math.js).
+// It rides its orbit's line on the tip of its tail; the orbit tilts toward the limbs used most (character-math.js).
 
 const TURN = Math.PI * 2,
   DEG = Math.PI / 180;
@@ -51,6 +51,8 @@ const restWidth = (t) => {
 // the stretched body: full under the head, sweeping down to a narrow neck, ending in a small round cap.
 // Every piece meets the next with the same slope, so there is no corner anywhere
 const RTIP = 0.26;
+// how much of its float takes it off its orbit's line (the rest sways it along the line), so its tail stays on it
+const FLOAT_ACROSS = 0.25;
 const longWidth = (t, capT) => {
   const tc = 1 - capT;
   if (t >= 1) return 0;
@@ -219,7 +221,8 @@ export function createCharacter({ onSettled }) {
     sparkLife = value('--character-sparkle-life', 1),
     sparkStars = value('--character-sparkle-stars', 0.3),
     sparkSize = value('--character-sparkle-size', 1),
-    ghostLen = value('--character-afterimage-length', 1.2);
+    ghostLen = value('--character-afterimage-length', 1.2),
+    ghostSize = value('--character-afterimage-size', 1);
   const lineColor = design.getPropertyValue('--orbit-line-color').trim() || '#dcd8ff',
     lineWidth = value('--orbit-line-width', 1.4),
     lineNear = value('--orbit-line-near', 0.75),
@@ -280,6 +283,16 @@ export function createCharacter({ onSettled }) {
       y = RY * Math.sin(phase);
     return [CX + x * Math.cos(t) - y * Math.sin(t), CY + x * Math.sin(t) + y * Math.cos(t)];
   };
+  // the orbit's direction at a point (unit length, the way the character travels)
+  const tangent = (phase, deg) => {
+    const t = deg * DEG,
+      x = -RX * Math.sin(phase),
+      y = RY * Math.cos(phase),
+      dx = x * Math.cos(t) - y * Math.sin(t),
+      dy = x * Math.sin(t) + y * Math.cos(t),
+      n = Math.hypot(dx, dy) || 1;
+    return [dx / n, dy / n];
+  };
   function sizeCanvas() {
     const r = devicePixelRatio || 1;
     for (const c of [cBack, cFront, off, trailB, trailF]) {
@@ -294,6 +307,21 @@ export function createCharacter({ onSettled }) {
       c.setTransform(1, 0, 0, 1, 0, 0);
       c.clearRect(0, 0, cBack.width, cBack.height);
     }
+  }
+  // the 8's own outline (display.html, frame px). The 8 hides what passes behind it, though its colors are laid on
+  // a little see-through (--eight-opacity, so they look as in the design): after each frame everything on the back
+  // canvas under the 8 is cut away, though not in its two holes, which the far half is seen through
+  const eightOutline = $('eight-outline')?.getAttribute('d');
+  const EIGHT = eightOutline ? new Path2D(eightOutline) : null;
+  function hideBehindEight(k) {
+    if (!EIGHT) return;
+    ctxB.save();
+    ctxB.globalCompositeOperation = 'destination-out';
+    ctxB.setTransform(k, 0, 0, k, 0, 0);
+    ctxB.fill(EIGHT, 'evenodd');
+    ctxB.lineWidth = 1.5; // frame px: the 8's soft edge as well
+    ctxB.stroke(EIGHT);
+    ctxB.restore();
   }
   // the orbit's line, at its current tilt: the far half (sin < 0) behind the 8, the near half in front. Same
   // parametrisation as point(), so the character runs on it
@@ -363,13 +391,23 @@ export function createCharacter({ onSettled }) {
     if (dt > 0) omega += (wrap(angle - before) / dt / SPEED - omega) * Math.min(1, dt * 10);
 
     wob += ((talking ? 0.3 : 1) - wob) * Math.min(1, dt * 2);
-    const [ox, oy] = point(angle, tilt);
-    const x = ox + wob * (11 * Math.sin(time * 0.73) + 4 * Math.sin(time * 1.9 + 2));
-    const y =
-      oy + wob * (8 * Math.sin(time * 0.95 + 0.4) + 4 * Math.sin(time * 2.6 + 1)) + (still ? 0 : 3 * Math.sin(time * 1.6));
+    // it rides the orbit on the tip of its tail (Figma: Main_explanation): (ax, ay) is where the tip goes. Its float
+    // sways it along the line as much as before, but across the line only a quarter as much, so the tail stays on it
+    const [ox, oy] = point(angle, tilt),
+      [tx, ty] = tangent(angle, tilt);
+    const floatX = wob * (11 * Math.sin(time * 0.73) + 4 * Math.sin(time * 1.9 + 2)),
+      floatY =
+        wob * (8 * Math.sin(time * 0.95 + 0.4) + 4 * Math.sin(time * 2.6 + 1)) + (still ? 0 : 3 * Math.sin(time * 1.6));
+    const along = floatX * tx + floatY * ty,
+      acrossLine = (floatY * tx - floatX * ty) * FLOAT_ACROSS;
+    const ax = ox + tx * along - ty * acrossLine,
+      ay = oy + ty * along + tx * acrossLine;
+    // the eye: placed from the tip once the body's shape is known (below)
+    let x = ax,
+      y = ay;
     const near = Math.sin(angle) >= 0;
-    if (px !== null && dt > 0) vx += ((x - px) / dt - vx) * Math.min(1, dt * 8);
-    px = x;
+    if (px !== null && dt > 0) vx += ((ax - px) / dt - vx) * Math.min(1, dt * 8);
+    px = ax;
 
     // how far into a "웅" it is: 0 between pushes, 1 at the peak (an under-damped spring, so stopping overshoots)
     const want = Math.max(0, Math.min(1, (omega - 0.55) / 0.8));
@@ -483,6 +521,17 @@ export function createCharacter({ onSettled }) {
         mid = (a + prev) / 2;
       pos.push([p[0] + Math.sin(mid) * ds, p[1] + Math.cos(mid) * ds]);
     }
+    // the body hangs from the head: move all of it so the tip of the tail is on the line
+    const shiftX = ax - pos[K][0],
+      shiftY = ay - pos[K][1];
+    for (const p of pos) {
+      p[0] += shiftX;
+      p[1] += shiftY;
+    }
+    hc[0] += shiftX;
+    hc[1] += shiftY;
+    x += shiftX;
+    y += shiftY;
     const spineAt = (t) => {
       const f = t * K,
         i = Math.min(K - 1, Math.floor(f)),
@@ -538,7 +587,7 @@ export function createCharacter({ onSettled }) {
       box = [Infinity, Infinity, -Infinity, -Infinity];
     for (const [qx, qy] of outline) grow(box, qx, qy);
     // the outline's points are not changed after this, so the history keeps them as they are
-    if (!still) history.push({ t: time, outline, seg, box, hc: hc.slice(), capC, tipR, near });
+    if (!still) history.push({ t: time, outline, seg, box, hc: hc.slice(), tip: tip.slice(), capC, tipR, near });
     while (history.length > 2 && time - history[1].t > 2.8) history.shift();
     const movedTip = lastTip ? Math.hypot(tip[0] - lastTip[0], tip[1] - lastTip[1]) : 0;
     const movedBody = prevHc ? Math.hypot(hc[0] - prevHc[0], hc[1] - prevHc[1]) : 0;
@@ -547,7 +596,7 @@ export function createCharacter({ onSettled }) {
     // where they were left, shrinking and fading
     if (on.ghost === 'tail') {
       copyTravel += movedTip;
-      const S0 = 0.32,
+      const S0 = 0.32 * ghostSize,
         gap = Math.max(3 * Z, 0.55 * S0 * (Rf + L));
       if (copyTravel >= gap) {
         copyTravel = 0;
@@ -655,8 +704,9 @@ export function createCharacter({ onSettled }) {
           c.fill();
           grow(side.drawn, h.capC[0] * k, h.capC[1] * k, h.tipR * 1.1 * size * k);
         } else {
+          // it narrows onto the line: toward where the tip of the tail was
           const [x0, y0, x1, y1] = h.box,
-            [cx, cy] = h.hc;
+            [cx, cy] = h.tip;
           grow(side.drawn, (cx + (x0 - cx) * size) * k, (cy + (y0 - cy) * size) * k);
           grow(side.drawn, (cx + (x1 - cx) * size) * k, (cy + (y1 - cy) * size) * k);
           fillCurve(c, h.seg, k, cx, cy, size);
@@ -665,8 +715,8 @@ export function createCharacter({ onSettled }) {
       // the curve can bow a little past its points, and the blur spreads about three times its radius
       const blur = 0.7 * k;
       // fade along the trail: strongest at the ghost, gone at the far end
-      const from = fromTail ? capC : hc,
-        far = fromTail ? recent[0].capC : recent[0].hc,
+      const from = fromTail ? capC : tip,
+        far = fromTail ? recent[0].capC : recent[0].tip,
         fade = Math.hypot(far[0] - from[0], far[1] - from[1]) > 1;
       sides.forEach((side, i) => {
         trailArea[i] = side.used ? area(side.drawn, 3 * blur + 6, side.cv.width, side.cv.height) : null;
@@ -692,8 +742,10 @@ export function createCharacter({ onSettled }) {
     }
 
     // afterimages, prev: the ghost's silhouette as it was a moment ago, left where it was. Older copies
-    // are smaller and fainter; copies still close to the ghost are hidden, so they gather into it when it stops
-    const COPIES = 9;
+    // are smaller and fainter (all of them --character-afterimage-size of that), shrinking onto the line toward where
+    // the tip of the tail was; copies still close to the ghost are hidden, so they gather into it when it stops
+    // as many copies as the length allows at the v12 spacing (9 for 1.2), so a shorter one leaves fewer, not crowded
+    const COPIES = Math.max(1, Math.round(ghostLen * 7.5));
     for (let i = COPIES - 1; i >= 0 && on.ghost === 'prev'; i--) {
       const age = 0.12 + ((i + 1) / COPIES) * ghostLen;
       let h = null;
@@ -704,7 +756,7 @@ export function createCharacter({ onSettled }) {
         }
       if (!h) continue;
       const f2 = (i + 1) / COPIES,
-        size = 1 - 0.8 * f2;
+        size = (1 - 0.8 * f2) * ghostSize;
       const dist = Math.hypot(h.hc[0] - hc[0], h.hc[1] - hc[1]);
       const alpha = op * 0.34 * Math.pow(1 - f2 + 0.1, 1.3) * smooth(R * 0.5, R * 2.2, dist);
       if (alpha < 0.01) continue;
@@ -714,7 +766,7 @@ export function createCharacter({ onSettled }) {
       c.fillStyle = i < COPIES / 2 ? '#D9D0FF' : '#F1D3F4';
       c.shadowColor = 'rgba(233,228,255,.6)';
       c.shadowBlur = 8 * size * k;
-      fillCurve(c, h.seg, k, h.hc[0], h.hc[1], size);
+      fillCurve(c, h.seg, k, h.tip[0], h.tip[1], size);
       c.restore();
     }
     // afterimages, tail: the small copies that came out of the tail
@@ -833,10 +885,12 @@ export function createCharacter({ onSettled }) {
       }
     }
     for (const c2 of [ctxB, ctxF]) c2.restore();
+    hideBehindEight(k);
 
-    // the bubble sits on the head at the speaking spot (as a share of the frame, so it scales with the stage)
+    // the bubble sits on the head at the speaking spot (as a share of the frame, so it scales with the stage). There
+    // the ghost stands still and upright on the tip of its tail, so its head's top is its whole height above the line
     const [bx, by] = point(HOME, tilt);
-    const at = `${((bx / 1280) * 100).toFixed(2)}|${(((by - (R0 - EYE_TO_CENTER) * U) / 720) * 100).toFixed(2)}`;
+    const at = `${((bx / 1280) * 100).toFixed(2)}|${(((by - (REST_LEN + R0) * U) / 720) * 100).toFixed(2)}`;
     if (at !== bubbleAt) {
       bubbleAt = at;
       const [left, topPct] = at.split('|');

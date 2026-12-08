@@ -1,11 +1,15 @@
 import { $, numbers } from './dom.js';
 import { TEXT } from './messages.js';
 import { createCharacter } from './character.js';
-export function createGuide({ getWords, onProposal, onEnabled }) {
+export function createGuide({ getWords, onProposal, onEnabled, voice }) {
   let enabled = true,
-    speaking = false;
+    speaking = false,
+    spoken = null; // the suggestion read aloud (voice.js) once its bubble shows
   const character = createCharacter({
-    onSettled: () => $('guide').classList.toggle('show', speaking),
+    onSettled: () => {
+      $('guide').classList.toggle('show', speaking);
+      if (speaking) voice?.play(spoken);
+    },
   });
   const setHold = (p) => {
     const dots = $('dots');
@@ -26,7 +30,9 @@ export function createGuide({ getWords, onProposal, onEnabled }) {
     // The local generator's words are translated by target; any other generator's own words are shown as they are.
     const say =
       proposal && !ask
-        ? proposal.title === TEXT.en.repeated.arms
+        ? proposal.titles // a genre suggestion (server/genres/): its own words in both languages
+          ? proposal.titles[w.code] || proposal.titles.ko || proposal.title
+          : proposal.title === TEXT.en.repeated.arms
           ? w.repeated.arms
           : proposal.title === TEXT.en.repeated.legs
             ? w.repeated.legs
@@ -38,9 +44,14 @@ export function createGuide({ getWords, onProposal, onEnabled }) {
           : null;
     const show = ask || !!say;
     speaking = show;
+    // only a suggestion's own line is read: not the "…" question, a short answer, the detail line or a debug notice
+    spoken = proposal && !ask && !proposal.debug && say ? proposal.id : null;
+    if (spoken) voice?.prepare(spoken, say);
+    else voice?.stop();
     if (!show) $('guide').classList.remove('show');
     character.setEnabled(enabled);
     character.setTalking(show);
+    if (spoken && $('guide').classList.contains('show')) voice?.play(spoken); // the bubble was already up: a new idea
     if (show) {
       $('bubble').classList.toggle('ask', ask);
       if (say) $('bubble-text').textContent = say;
