@@ -1,5 +1,5 @@
 import type { PracticeEvent } from './practiceEvents';
-export type TakeAttempt = { startedAt:number; endedAt:number; start:number; end:number; outcome:'recorded' | 'saved' | 'discarded' | 'error' };
+export type TakeAttempt = { startedAt:number; endedAt:number; start:number; end:number; outcome:'recorded' | 'saved' | 'discarded' | 'error'; reviewedAt?:number };
 
 /**
  * Build a compact history from the persisted, session-scoped event log.
@@ -13,6 +13,10 @@ export function takeAttempts(events: PracticeEvent[]): TakeAttempt[] {
   for (const event of events) {
     const id = event.take ?? '';
     if (event.type === 'recording' && event.value === 'started') open.set(id, event);
+    else if (event.type === 'recording' && event.value === 'music_started') {
+      const start=open.get(id);
+      if(start && event.at>=start.at) open.set(id,{...start,position:event.position,start:event.start??event.position,end:event.end});
+    }
     else if (event.type === 'recording' && (event.value === 'stopped' || event.value === 'error')) {
       const start = open.get(id);
       if (!start) continue;
@@ -24,8 +28,15 @@ export function takeAttempts(events: PracticeEvent[]): TakeAttempt[] {
       }
     } else if (event.type === 'saved' || event.type === 'discard') {
       const index = event.take ? placed.get(event.take) : out.length - 1;
-      if (index !== undefined && index >= 0 && out[index].outcome !== 'error')
-        out[index] = {...out[index],outcome:event.type === 'saved' ? 'saved' : 'discarded'};
+      if (index !== undefined && index >= 0 && out[index].outcome !== 'error') {
+        const item=out[index];
+        // Automatic persistence is not the user's Save decision. Keep the first
+        // explicit review time stable when commands are retried/replayed.
+        const reviewed=event.type==='discard' || event.value==='review_confirmed';
+        if(event.at < item.endedAt) continue;
+        out[index] = {...item,outcome:event.type === 'saved' ? 'saved' : 'discarded',
+          ...(reviewed && item.reviewedAt===undefined ? {reviewedAt:event.at} : {})};
+      }
     }
   }
   return out.slice(-100);

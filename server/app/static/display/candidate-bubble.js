@@ -14,7 +14,7 @@ export function createCandidateBubble({ getWords, getEligibility }) {
   } catch {}
 
   function describe(reason, e, w) {
-    if (reason === 'same_section_three_takes') return w.sameSection(e.sameSection?.count ?? 3);
+    if (reason === 'same_section_three_takes' || reason === 'same_section_one_take') return w.sameSection(e.sameSection?.count ?? e.sameSection?.required ?? 3);
     if (reason === 'time_since_last_take') return w.sinceLastTake(Math.floor(e.sinceLastTakeSeconds ?? e.waitSeconds ?? 0));
     if (reason === 'stillness') return w.still(Math.floor(e.stillSeconds ?? e.waitSeconds ?? 0));
     if (reason === 'distant_repetition') {

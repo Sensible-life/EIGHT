@@ -13,3 +13,17 @@ assert.deepEqual(Array.from(both,x=>[x.start,x.end,x.outcome]),[[10,20,'saved'],
 // A take whose camera failed while recording is an error and is not counted.
 assert.deepEqual(Array.from(takeAttempts([t(100,'recording','started',10,'c'),t(150,'recording','error',12,'c')]),x=>x.outcome),['error']);
 console.log('PASS: persisted saved/discarded take attempts and loop range, concurrent takes matched by id');
+const reviewEvents=[t(100,'recording','started',10,'r'),t(200,'recording','stopped',20,'r'),t(250,'saved',undefined,20,'r')];
+assert.equal(takeAttempts(reviewEvents)[0].reviewedAt,undefined,'automatic save is not a user choice');
+reviewEvents.push(t(300,'saved','review_confirmed',20,'r'));
+assert.equal(takeAttempts(reviewEvents)[0].reviewedAt,300);
+reviewEvents.push(t(350,'saved','review_confirmed',20,'r'));
+assert.equal(takeAttempts(reviewEvents)[0].reviewedAt,300,'duplicate commands cannot manufacture another review');
+assert.equal(both[1].reviewedAt,310,'discard is an explicit choice');
+assert.equal(both[0].reviewedAt,undefined,'saving an older take does not release current review');
+console.log('PASS: explicit watch Save/Discard distinguished from automatic file persistence');
+const prepared=takeAttempts([t(100,'recording','started',8,'p',{start:0,end:16}),t(150,'seek',undefined,90,'p'),
+ t(200,'recording','music_started',42,'p',{start:42,end:48}),t(300,'recording','stopped',42,'p'),t(350,'saved','review_confirmed',42,'p')]);
+assert.equal(prepared[0].start,42);assert.equal(prepared[0].end,48,'loop range chosen after webcam start');
+assert.equal(prepared[0].startedAt,100,'record identity remains tied to camera start');
+console.log('PASS: preparation seeks do not become the take music range');

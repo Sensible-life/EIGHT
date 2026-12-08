@@ -16,6 +16,11 @@ from .eligibility import evaluate
 PHASES = ('off', 'baseline', 'intro', 'explore', 'intervention', 'review')
 
 
+def required_takes(study):
+    """UT B-2 offers an evidence-based idea after the first completed take."""
+    return 1 if study.get('phase') == 'intervention' else 3
+
+
 def active(state):
     return state.get('study', {}).get('phase', 'off') != 'off'
 
@@ -34,9 +39,10 @@ def snapshot(state):
     study = state.get('study', {})
     return {'type': 'study_state', 'value': {
         'version': 1, 'runId': study.get('runId'), 'phase': study.get('phase', 'off'), 'genre': state.get('genre'),
-        'count': study.get('count', 0), 'required': 3, 'range': study.get('range'),
+        'count': study.get('count', 0), 'required': required_takes(study), 'range': study.get('range'),
         'eligibility': study.get('eligibilityResult'),
-        'rules': {'sameRangeTakes': 3, 'rangeOverlap': .8, 'settleSeconds': 2, 'cooldownSeconds': 90,
+        'rules': {'sameRangeTakes': required_takes(study), 'rangeOverlap': .8, 'settleSeconds': 0,
+                  'reviewRequired': True, 'idleSettleSeconds': 2, 'cooldownSeconds': 90,
                   'timing': 'same-section takes OR distant repeated movement OR waiting OR observed stillness'},
         'status': study.get('status', 'Select a test phase to begin.'),
         'events': study.get('events', []), 'retention': 'Room memory; export before closing the session or restarting the server.'}}
@@ -178,18 +184,27 @@ async def observe_study(state, packet, context, attempts, recording, now, wall, 
         repeated = None
     eligibility = evaluate(study['eligibility'], attempts=[a for _, a in takes], recording=recording,
                            camera_fresh=camera_fresh, movement=packet.get('movement'), now=now, wall_ms=wall,
-                           timeline_repetition=repeated)
+                           timeline_repetition=repeated, required_takes=required_takes(study))
     eligibility['mode'] = 'study_conditions'
     eligibility['sameSection']['count'] = len(same)
-    if len(same) < 3:
-        eligibility['reasons'] = [r for r in eligibility['reasons'] if r != 'same_section_three_takes']
+    if len(same) < required_takes(study):
+        eligibility['reasons'] = [r for r in eligibility['reasons'] if r not in ('same_section_three_takes', 'same_section_one_take')]
     latest = max((a['endedAt'] for _, a in takes), default=None)
+    latest_take = max((a for a in attempts or [] if a['outcome'] != 'error' and a['endedAt'] <= wall),
+                      key=lambda a:a['endedAt'], default=None)
+    # A file may already be saved automatically while the watch still shows Review.
+    # Only an explicit Save/Discard decision releases the post-recording offer.
+    review_pending = bool(latest_take and (latest_take.get('reviewedAt') is None or latest_take['reviewedAt'] > wall))
+    eligibility['review'] = {'status': 'awaiting_choice' if review_pending else 'resolved' if latest_take else 'no_take',
+                             'outcome': latest_take['outcome'] if latest_take else None,
+                             'reviewedAt': latest_take.get('reviewedAt') if latest_take else None}
     # A previous offer already addressed this pause; don't turn it into a new
     # idle/wait offer just because the timer continued after Try or Skip.
     if study['lastOfferedAt'] is not None and latest == study['lastOfferedTake']:
         eligibility['reasons'] = []
     tokens = {
         'same_section_three_takes': 'takes:' + repr([k for k, _ in same]),
+        'same_section_one_take': 'takes:' + repr([k for k, _ in same]),
         'time_since_last_take': f'wait:{latest}',
         'stillness': f'still:{study["eligibility"].get("still_since")}',
         'distant_repetition': f'repeat:{((repeated or {}).get("current") or {}).get("motifId")}',
@@ -203,9 +218,17 @@ async def observe_study(state, packet, context, attempts, recording, now, wall, 
         study['status'] = 'Suggestions suppressed in this phase; recording and playback remain available.'
     elif recording:
         study['settled'] = None
+        study['nextDecisionAt'] = 0
         study['status'] = 'Recording — no intervention.'
         if control.pending:
             clear_proposal(state, 'new_recording')
+            await send_all(state, control.packet(now))
+    elif review_pending:
+        study['settled'] = None
+        study['nextDecisionAt'] = 0
+        study['status'] = 'Review pending — choose Save or Discard on the watch before an intervention.'
+        if control.pending:
+            clear_proposal(state, 'review_pending')
             await send_all(state, control.packet(now))
     elif not control.enabled:
         study['settled'] = None
@@ -217,20 +240,21 @@ async def observe_study(state, packet, context, attempts, recording, now, wall, 
         study['status'] = 'Cooldown — leave time to try or adapt the previous idea (90 seconds).'
     elif not eligibility['candidate']:
         study['settled'] = None
-        study['status'] = f'Observing all timing conditions · {len(same)}/3 same-range takes.'
+        study['status'] = f'Observing all timing conditions · {len(same)}/{required_takes(study)} same-range takes.'
     else:
-        # Two quiet seconds allow the recording-stop event to settle. Encoding may
-        # continue in the background; it never gates playback or the next recording.
+        # Reviewed takes are already outside capture and preview: no artificial
+        # delay after the choice. Idle-only offers retain their two-second settle.
+        settle_seconds = 0 if latest_take else 2
         if study['settled'] is None:
             study['settled'] = now
-        study['status'] = 'Timing condition met — waiting two seconds outside recording: ' + ', '.join(eligibility['reasons'])
-        if now - study['settled'] >= 2:
+        study['status'] = ('Review resolved — evaluating evidence: ' if latest_take else 'Timing condition met — waiting two seconds: ') + ', '.join(eligibility['reasons'])
+        if now - study['settled'] >= settle_seconds and now >= study.get('nextDecisionAt',0):
             control.pending = suggestion(state, study, packet, context, eligibility)
             await send_all(state, state['last_decision'])
             if control.pending is None:
                 study['status'] = 'Timing condition met; waiting for sufficient content evidence. See decision audit.'
                 await send_all(state, snapshot(state))
-                study['settled'] = now  # Retry at most every two seconds while evidence finishes.
+                study['nextDecisionAt'] = now + 2  # Retry without requiring another Save/Discard.
                 return
             from .decision import feedback_record
             control.feedback = feedback_record(control.pending, 'shown')

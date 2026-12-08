@@ -183,7 +183,7 @@ def select(state, runtime, eligibility, scope='real'):
     trace={'version':VERSION,'status':'selected' if chosen else 'insufficient_evidence',
            'projectId':runtime.get('projectId'),'contextRevision':context.get('revision'),
            'triggerReasons':eligibility.get('reasons',[]),'weights':WEIGHTS,'missing':missing,
-           'timingEvidence':{k:eligibility[k] for k in ('sameSection','sinceLastTakeSeconds','stillSeconds','waitSeconds','cameraStatus') if k in eligibility},
+           'timingEvidence':{k:eligibility[k] for k in ('sameSection','sinceLastTakeSeconds','stillSeconds','waitSeconds','cameraStatus','review') if k in eligibility},
            'selectedKey':chosen['key'] if chosen else None,'scope':scope,
            'candidates':[{k:o[k] for k in ('key','axis','target','related','score','factors','evidence','responseEvidence')} |
                          {'selection': 'selected' if o is chosen else 'less relevant to repetition' if related and not o['related'] else 'lower policy utility (stable key breaks ties)'} for o in options],
@@ -203,7 +203,9 @@ def select(state, runtime, eligibility, scope='real'):
         facts.append(f"Earlier responses on this feedback axis: {response['accept']} tried, {response['dismiss']} skipped; these adjust priority, not evidence of effectiveness.")
     timing=[]
     for trigger in eligibility.get('reasons',[]):
-        if trigger=='same_section_three_takes':
+        if trigger=='same_section_one_take':
+            timing.append('a completed take in UT intervention mode (one-take threshold)')
+        elif trigger=='same_section_three_takes':
             timing.append(f"{eligibility.get('sameSection',{}).get('count',3)} takes in the same music range")
         elif trigger=='time_since_last_take':
             seconds=eligibility.get('sinceLastTakeSeconds')

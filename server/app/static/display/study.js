@@ -12,7 +12,7 @@ export function createStudyPanel({ send, onChange }) {
     $('study-export').disabled = !value.events.length;
     const phaseLabel = [...select.options].find(o => o.value === value.phase)?.textContent ?? value.phase;
     const range = value.range ? ` · ${evidenceSeconds(value.range.start)}–${evidenceSeconds(value.range.end)}` : '';
-    status.textContent = `${phaseLabel} · ${value.count ?? 0}/3${range}. ${value.status ?? ''}${connected ? '' : ' Display disconnected.'}`;
+    status.textContent = `${phaseLabel} · ${value.count ?? 0}/${value.required ?? 3}${range}. ${value.status ?? ''}${connected ? '' : ' Display disconnected.'}`;
     $('study-data').textContent = JSON.stringify(value, null, 2);
     $('study-active').hidden = value.phase === 'off';
     $('study-active').textContent = phaseLabel;

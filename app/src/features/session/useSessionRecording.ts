@@ -67,6 +67,7 @@ export function useSessionRecording({
   player, tracking, duration, mix, playbackRate, loopRange, onSaveVideo, onRemoveVideo, audioTimeline, onSaved, onDiscarded, release,
 }: Options) {
   const [capturePhase, setCapturePhase] = useState<CapturePhase>('idle');
+  const [musicStarted, setMusicStarted] = useState(false);
   const [videoNotice, setVideoNotice] = useState('');
   const [recordCommand, setRecordCommand] = useState(0);
   const [recordElapsed, setRecordElapsed] = useState(0);
@@ -127,7 +128,11 @@ export function useSessionRecording({
       job.start = position;
       job.last = position;
       job.offset = Math.max(0, (Date.now() - job.startedAt) / 1000);
+      job.rate = player.current?.playbackRate ?? playbackRate;
+      job.mix = mix;
+      setMusicStarted(true);
       patchTake(job.id, { start: position });
+      return job.id;
     }
   }
 
@@ -195,6 +200,7 @@ export function useSessionRecording({
       const job: Job = { id, recordedAt: now, startedAt: now, start: p?.playing ? p.position : null, last: p?.position ?? 0,
         offset: 0, rate: playbackRate, mix, stopped: false, boundaryStop: false };
       jobs.current.set(id, job);
+      setMusicStarted(job.start !== null);
       current.current = id;
       tracking.beginTake(id);
       setRecordElapsed(0);
@@ -273,6 +279,7 @@ export function useSessionRecording({
   return {
     capturePhase,
     recordingVideo: capturePhase === 'recording' || capturePhase === 'stopping',
+    preparingRecording: capturePhase === 'recording' && !musicStarted,
     videoNotice,
     recordCommand,
     recordElapsed,

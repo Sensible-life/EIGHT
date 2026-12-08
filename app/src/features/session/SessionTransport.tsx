@@ -17,6 +17,7 @@ type Props = {
   capturePhase: CapturePhase;
   recordElapsed: number;
   recordingVideo: boolean;
+  preparingRecording?: boolean;
   pos: number;
   duration: number;
   playing: boolean;
@@ -33,6 +34,7 @@ type Props = {
 export function SessionTransport({
   pointA, onPointA: setPointA, onRecord, recordLabel,
   capturePhase,
+  preparingRecording = false,
   recordElapsed,
   pos,
   duration,
@@ -49,7 +51,7 @@ export function SessionTransport({
 }: Props) {
   const scale=useWorkspaceScale();
   const C={...workspaceColors,accent:workspaceColors.purple,line:"#E7E7E7",cardHi:workspaceColors.pale};
-  const controlsLocked = capturePhase !== 'idle' || transportBusy;
+  const controlsLocked = (capturePhase !== 'idle' && !preparingRecording) || transportBusy;
   const [ratesOpen,setRatesOpen]=useState(false);
   const [loopNotice, setLoopNotice] = useState('');
   return (
@@ -63,7 +65,7 @@ export function SessionTransport({
             marginBottom: 8,
           }}
         >
-          {capturePhase === 'recording'
+          {preparingRecording ? 'Camera running · choose a music range, then press Play' : capturePhase === 'recording'
             ? `● REC · ${fmtTime(recordElapsed)} · Webcam`
             : capturePhase === 'starting'
               ? 'Preparing webcam…'
