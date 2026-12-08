@@ -168,6 +168,7 @@
         ><button id="no" class="chip hidden" type="button">Not now</button>
         <button id="toggle" class="chip" type="button" aria-pressed="true">Suggestions on</button>
         <button id="labels-toggle" class="chip" type="button" aria-pressed="false">Labels · L</button>
+        <button id="voice-toggle" class="chip" type="button" aria-pressed="true">Voice · V</button>
         <button id="fx-ghost" class="chip" type="button">Afterimage · last spot</button>
         <button id="fx-comet" class="chip" type="button">Comet tail · last spot</button>
         <button id="fx-spark" class="chip" type="button">Sparkles · tail</button>
@@ -257,6 +258,13 @@
             <option value="intervention">B-2 · AI conditions → idea (35–50 min)</option>
             <option value="review">Survey / Interview (50–65 min)</option>
           </select></label>
+          <label>Genre <select id="study-genre">
+            <option value="">None · general ideas</option>
+            <option value="locking">락킹 Locking</option>
+            <option value="waacking">왁킹 Waacking</option>
+            <option value="girls">걸스 Girls hip-hop</option>
+            <option value="hiphop">힙합 Hip-hop</option>
+          </select></label>
           <button id="study-apply" class="chip" type="button">Apply phase</button>
           <button id="study-restart" class="chip" type="button">Reset phase count</button>
           <button id="study-export" class="chip" type="button">Export test log</button>
@@ -264,6 +272,7 @@
         </div>
         <p id="study-status" class="info" aria-live="polite"></p>
         <p class="info">Choose an 8–16 count loop. B-2 evaluates all agreed conditions: three same-range takes (≥80% overlap), distant repeated four-count movements, waiting after a take, or continuously observed stillness. Waiting defaults to 30 seconds for testing (server INTERVENTION_WAIT_SECONDS). Ideas appear only outside recording, after a two-second settling interval; a 90-second cooldown and new attempts prevent repeated offers during the same pause. Other phases suppress suggestions. Phases change manually, not on a timer.</p>
+        <p class="info">Genre: the participant's dance style. Suggestions keep the same timing but are said with that genre's moves (files in server/genres/, editable; applies from the next suggestion). Set it before B-2; it stays for the room until changed.</p>
         <p class="info">Export before starting a new run, closing the room or restarting the server. Use a separate project per participant: New run clears only the test log and response ranking, not project videos. Try / Skip records a response, not compliance. Real timeline evidence is used; synthetic test history is excluded in these phases.</p>
         <details><summary>Phase and event JSON</summary><pre id="study-data"></pre></details>
       </details>

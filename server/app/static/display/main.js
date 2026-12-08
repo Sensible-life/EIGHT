@@ -4,6 +4,7 @@ import { TEXT } from './messages.js';
 import { createDisplaySession } from './session.js';
 import { createLabels } from './labels.js';
 import { createGuide } from './guide.js';
+import { createVoice } from './voice.js';
 import { createIntervention } from './intervention.js';
 import { paintEight, eightNow } from './eight-colors.js';
 import { limbShares } from './limb-shares.js';
@@ -44,8 +45,34 @@ evidenceButton.id = 'proposal-evidence'; evidenceButton.className = 'hidden';
 evidenceButton.textContent = 'View evidence / 근거 보기';
 $('guide-reason').after(evidenceButton);
 evidenceButton.onclick = () => inspector.openEvidence(proposalEvidence?.summary, proposalEvidence?.reason);
+// the character's voice: the server reads the suggestion with ElevenLabs (display/speech.py); V or its chip turns it off
+const voice = createVoice({
+  request: async (proposalId, text) => {
+    const r = await fetch(`/projection/speech/${room}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ proposalId, text }),
+    });
+    if (!r.ok) {
+      const error = new Error((await r.json().catch(() => null))?.detail ?? `HTTP ${r.status}`);
+      error.status = r.status;
+      throw error;
+    }
+    return URL.createObjectURL(await r.blob());
+  },
+});
+const setVoice = (on) => {
+  voice.setEnabled(on);
+  $('voice-toggle').setAttribute('aria-pressed', String(on));
+};
+$('voice-toggle').onclick = () => setVoice(!voice.enabled());
+setVoice(voice.enabled());
+fetch('/projection/speech/status').catch(() => {}); // the server opens its ElevenLabs connection now, not at the first idea
+// a browser lets a page make sound only after a click or key on it: the first one starts a suggestion that waited
+for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => voice.unlock(), { capture: true });
 const { setHold, showGuide, setShares, setEffects } = createGuide({
   getWords: T,
+  voice,
   onProposal: (proposal) => {
     activeProposal = proposal?.id ?? null;
     state.proposalKind = proposal?.kind ?? null;
@@ -103,8 +130,22 @@ setInterval(() => {
     ['Music state', s.rev === null ? '—' : `rev ${s.rev} · ${s.ageS}s ago`],
     ['Server check', s.server],
     ['This screen', s.local],
+    ['Voice', `${voice.status()}${voiceServer ? ` · ${voiceServer}` : ''}`],
   ]);
+  if (Date.now() - voiceCheckedAt > 10000) {
+    voiceCheckedAt = Date.now();
+    fetch('/projection/speech/status')
+      .then((r) => r.json())
+      .then((v) => {
+        voiceServer = v.configured
+          ? `${v.model} · voice ${v.voice}${v.lastError ? ` · last error ${v.lastError}` : ''}${v.lastCost ? ` · last ${v.lastCost} chars` : ''}`
+          : 'no ElevenLabs key in server/.env';
+      })
+      .catch(() => (voiceServer = 'server unreachable'));
+  }
 }, 1000);
+let voiceServer = '',
+  voiceCheckedAt = 0;
 const inspector = createInspector({ room: session.room, setSubscription: enabled => send({ type: 'debug_enabled', enabled }) });
 const analysisSummary = createAnalysisSummary($('timeline-analysis-content'));
 $('timeline-analysis-inspect').onclick = () => inspector.openLayers();
@@ -312,6 +353,7 @@ addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if (k === 'd') setDebug(!state.debugOpen);
   else if (k === 'l') setLabels(!labelsOn);
+  else if (k === 'v') setVoice(!voice.enabled());
   else if (k === 'y') answer('accept');
   else if (k === 'n') answer('dismiss');
   else if (k === 'm') panel.toggle();
@@ -342,6 +384,7 @@ function applyLang() {
   $('title-main').textContent = w.heading.main;
   $('title-sub').textContent = w.heading.sub;
   $('labels-toggle').textContent = w.labels;
+  $('voice-toggle').textContent = w.voice;
   $('labels-tab-text').textContent = w.labelsTab;
   $('debug-toggle').textContent = w.debug;
   $('debug-close').textContent = w.close;

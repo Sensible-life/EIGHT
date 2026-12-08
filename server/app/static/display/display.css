@@ -329,6 +329,7 @@ body.idle {
   isolation: isolate;
   color: var(--bubble-text-color);
   font-size: calc(var(--bubble-font-size) * var(--px));
+  word-break: keep-all; /* Korean breaks between words, not inside one (방향을 stays whole) */
   font-weight: 600;
   line-height: 1.3;
   text-align: center;

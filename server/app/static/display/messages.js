@@ -1,5 +1,6 @@
 export const TEXT = {
   en: {
+    code: 'en',
     heading: { main: '8-Body Heatmap', sub: 'Live Feedback' }, // the title, top left
     intervention: 'Show AI intervention',
     anotherIdea: 'Another idea',
@@ -8,6 +9,7 @@ export const TEXT = {
     on: 'Suggestions on',
     off: 'Suggestions off',
     labels: 'Labels · L',
+    voice: 'Voice · V', // the character reads its suggestion aloud
     labelsTab: 'Labels', // the labels' on/off tab under "Music layers"
     debug: 'Debug · D',
     demo: 'Demo',
@@ -117,6 +119,7 @@ export const TEXT = {
     },
   },
   ko: {
+    code: 'ko',
     heading: { main: '8-Body Heatmap', sub: '실시간 피드백' },
     repeated: { arms: '이전에 비슷한 팔 동작을 사용했어요. 다른 동작을 시도해 볼까요?', legs: '이전에 비슷한 다리 동작을 사용했어요. 다른 동작을 시도해 볼까요?' },
     intervention: 'AI 개입 표시',
@@ -126,6 +129,7 @@ export const TEXT = {
     on: '제안 켜짐',
     off: '제안 꺼짐',
     labels: '라벨 · L',
+    voice: '음성 · V',
     labelsTab: '라벨',
     debug: '디버그 · D',
     demo: '데모',

@@ -14,7 +14,7 @@
      python -c "import uvicorn; from fastapi import FastAPI; from app.projection import router; a=FastAPI(); a.include_router(router); uvicorn.run(a, host='127.0.0.1', port=8000)"
      ```
 2. `http://localhost:8000/display/demo?intervention=auto`를 연다. 카메라 없이 가상 댄서가 춤을 춘다. 시작 후 30초쯤 안에 캐릭터가 궤도를 돌다 내려앉아 묻고, O로 답하고, 제안을 시도하는 흐름이 한 번 돈다.
-3. 키: `F12` 버튼 바(EN/KO, Demo, Moves, 효과 칩. 열 때마다 숨은 채로 시작하고, 바의 "Close · F12"로도 닫는다. F12가 브라우저 개발자 도구 대신 이 바를 연다. 개발자 도구는 `Ctrl+Shift+I`), `L` 라벨(패널을 접었을 때 오른쪽 끝의 "Labels" 탭으로도), `D` 디버그 창(열 때마다 닫힌 채로 시작하고, 창의 "Close"로도 닫는다), `Y`/`N` 대답.
+3. 키: `F12` 버튼 바(EN/KO, Demo, Moves, 효과 칩. 열 때마다 숨은 채로 시작하고, 바의 "Close · F12"로도 닫는다. F12가 브라우저 개발자 도구 대신 이 바를 연다. 개발자 도구는 `Ctrl+Shift+I`), `L` 라벨(패널을 접었을 때 오른쪽 끝의 "Labels" 탭으로도), `D` 디버그 창(열 때마다 닫힌 채로 시작하고, 창의 "Close"로도 닫는다), `V` 음성(아래), `Y`/`N` 대답.
 4. 개발자 도구(`Ctrl+Shift+I`)에서 `:root`의 값을 바꿔 보고, 마음에 드는 값을 파일에 옮겨 적으면 편하다.
 
 ## 디자인 값 (`static/display/display.css` 맨 위 `Design values` 블록)
@@ -56,6 +56,14 @@
 | `--title-x` / `--title-y` | `42` / `50` | 제목이 시작하는 곳(화면 왼쪽·위 끝에서) |
 | `--title-size` / `--title-sub-size` | `40` / `22` | 첫 줄 / 둘째 줄 글자 크기 |
 | `--title-color` / `--title-glow` / `--title-dot` | `#ffffff` / `#ffffff59` / `#c6c3ff` | 글자 / 은은한 빛 / 둘째 줄 앞의 점 |
+
+### 음성 (`V`)
+
+캐릭터가 말풍선의 제안 한 줄을 소리 내어 읽는다(ElevenLabs, 디스플레이 컴퓨터 스피커). 제안이 오면 소리를 바로 받아 두고 말풍선이 뜰 때 한 번 재생하며, 말풍선이 닫히거나 바뀌면 멈춘다. 화면 언어 그대로 읽고, 세부 줄·이유·"…" 질문·디버그 알림은 읽지 않는다. `V` 키와 버튼 바의 "Voice · V"(한국어 "음성 · V")로 켜고 끄며 브라우저마다 기억한다(`eight.voice`, 처음엔 켜짐). 키는 `server/.env`의 `ELEVENLABS_API_KEY`(서버만 읽는다), 목소리·모델은 `ELEVENLABS_VOICE_ID`·`ELEVENLABS_MODEL_ID`로 바꾼다(비우면 George, `eleven_v4_turbo`). 서버는 `POST /projection/speech/{room}`으로 그 방의 지금 제안만 읽어 주고(제안 하나에 문장 둘까지), 만든 소리는 `server/data/speech-cache/`에 300개까지 둔다. 브라우저는 페이지를 한 번 누르기 전엔 소리를 막을 수 있다: 디버그 창 Voice 줄이 "blocked"면 화면을 한 번 클릭한다(키오스크는 `--autoplay-policy=no-user-gesture-required`로 띄우면 처음부터 나온다). 실패해도 말풍선은 그대로다.
+
+### 장르별 제안
+
+유저 테스트 진행자가 디버그 창(`D`) → 맨 아래 "Open analysis inspector" → User test 패널의 Genre에서 참가자의 장르(락킹·왁킹·걸스·힙합)를 고르면, AI 제안이 그 장르 동작 문장으로 바뀐다(예: 락킹 "포인트로 방향을 콕 찍어 볼까요?"). 언제·어떤 상황에서 제안할지는 그대로 성원님 규칙(`study.py`, `eligibility.py`, `decision.py`)이고, 문장만 바뀐다(`display/genre.py`). 관찰 한마디(세부 줄)는 빼고 제안 문장만 보이고 읽는다. 원래 문장은 "왜?" 이유 끝에 남는다. 제안이 가리키는 팔/다리에 맞는 줄을 먼저, 그다음 `[전체]` 줄을 고르고, 다 쓸 때까지 같은 문장을 다시 쓰지 않는다. 장르를 바꾸면 처음부터. 문장은 `server/genres/`의 장르별 텍스트 파일(`[팔] 한국어 | English`, 사용법은 그 폴더의 README)에서 고치며, 저장하면 다음 제안부터 반영된다. 장르는 방(room)에 남고 "None"으로 끈다.
 
 ### 라벨 (`L`)
 

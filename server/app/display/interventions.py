@@ -80,6 +80,8 @@ async def handle_intervention_message(state: dict, role: str, data: dict) -> boo
         if state.get('decision_context'):
             context = state['decision_context']
             controller.pending, trace = select(state, {'projectId':context['projectId']}, {'reasons':['display_button']})
+            from .genre import apply as genre_words
+            controller.pending = genre_words(state, controller.pending)  # the participant's genre: words only
             controller.feedback = feedback_record(controller.pending, 'shown')
             controller.response = None if controller.pending else 'unavailable'
             controller.response_until = now + 5

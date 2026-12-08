@@ -33,7 +33,7 @@ def log(study, event, **data):
 def snapshot(state):
     study = state.get('study', {})
     return {'type': 'study_state', 'value': {
-        'version': 1, 'runId': study.get('runId'), 'phase': study.get('phase', 'off'),
+        'version': 1, 'runId': study.get('runId'), 'phase': study.get('phase', 'off'), 'genre': state.get('genre'),
         'count': study.get('count', 0), 'required': 3, 'range': study.get('range'),
         'eligibility': study.get('eligibilityResult'),
         'rules': {'sameRangeTakes': 3, 'rangeOverlap': .8, 'settleSeconds': 2, 'cooldownSeconds': 90,
@@ -59,9 +59,20 @@ def clear_proposal(state, reason):
 
 
 async def handle_study_message(state, role, data):
-    if data.get('type') not in ('study_phase', 'study_status'):
+    if data.get('type') not in ('study_phase', 'study_status', 'study_genre'):
         return False
     if role != 'view':
+        return True
+    if data['type'] == 'study_genre':
+        from .genre import GENRES
+        genre = data.get('genre') or None
+        if genre is not None and genre not in GENRES:
+            return True
+        state['genre'] = genre
+        state.pop('genre_used', None)  # a new participant hears the genre's suggestions from the start
+        if state.get('study'):
+            log(state['study'], 'genre', genre=genre)
+        await send_all(state, snapshot(state))
         return True
     if data['type'] == 'study_phase':
         phase = data.get('phase')
@@ -92,10 +103,11 @@ async def handle_study_message(state, role, data):
 def suggestion(state, study, packet, context, eligibility):
     """Compatibility boundary: content selection never changes timing."""
     from .decision import select
+    from .genre import apply as genre_words
     proposal, trace = select(state, context, eligibility,
                              study['runId'] if active(state) else 'real')
     state['last_decision'] = {'type': 'intervention_decision', 'value': trace}
-    return proposal
+    return genre_words(state, proposal)  # the participant's genre changes the words only, never the timing
 
 
 def record_response(state, proposal, choice):
