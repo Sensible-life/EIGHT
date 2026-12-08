@@ -7,7 +7,7 @@ move: "arms sharp and repeating" is how a lock looks to it, not proof of one.
 """
 WINDOW_S = 90
 STEP_S = 0.5
-MIN_SAMPLES = 6  # fewer moving samples than this: no word is true (the genre file falls back to its plain lines)
+MIN_SAMPLES = 6  # fewer moving samples than this: no word is true (the general suggestion is kept)
 SCOPES = {"arms": ("arm_l", "arm_r"), "legs": ("leg_l", "leg_r"), "any": ("arm_l", "arm_r", "leg_l", "leg_r", "torso")}
 WORDS = ("sharp", "smooth", "반복", "step", "circle", "reach", "onbeat", "offbeat", "이동", "제자리", "높이그대로",
          "멈춤", "멈춤없음", "다리덜씀", "팔덜씀")

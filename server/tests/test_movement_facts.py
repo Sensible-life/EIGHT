@@ -283,20 +283,21 @@ class GenreMovementTests(unittest.TestCase):
         self.assertTrue(any(n.startswith("arms: ") and "sharp" in n for n in result["genreMovement"]["seen"]))
         self.assertIn("matched [sharp·반복]", result["reason"])
         self.assertIn("Movement, last 90 s:", result["reason"])
-        if len(wanted) > 1:  # the next suggestion takes the other matching line before any plain one
+        if len(wanted) > 1:  # the next suggestion takes the other line with the most conditions
             again = genre.apply(state, suggestion("leg_r"))
             self.assertEqual(again["titles"]["ko"], wanted[1]["ko"])
             self.assertTrue(again["genreMovement"]["matched"])
 
-    def test_locking_with_no_dancing_seen_falls_back_to_a_plain_line(self):
-        plain = [x for x in genre.load("locking") if not x["conds"]]
+    def test_locking_with_no_dancing_seen_keeps_the_general_suggestion(self):
         for state in ({"genre": "locking"}, {"genre": "locking", **danced([still()] * 40)}):
             result = genre.apply(state, suggestion("arm_l"))
-            self.assertIn(result["titles"]["ko"], [x["ko"] for x in plain])
-            self.assertEqual(result["genreMovement"]["line"], [])
-            self.assertFalse(result["genreMovement"]["matched"])
-            self.assertEqual(result["genreMovement"]["seen"], ["not enough dancing seen"])
-            self.assertIn("no movement condition matched; plain line", result["reason"])
+            self.assertEqual((result["title"], result["detail"]), ("Try your left arm", "It moved less."))
+            self.assertNotIn("genre", result)
+            self.assertNotIn("titles", result)
+            self.assertEqual(result["genreMovement"],
+                             {"line": None, "matched": False, "seen": ["not enough dancing seen"]})
+            self.assertIn("no movement condition matched, so the general suggestion is kept", result["reason"])
+            self.assertEqual(state.get("genre_used", {}).get("locking", []), [])
 
     def test_waacking_circling_repeating_arms(self):
         wanted = self.lines("waacking", "arms", ["circle", "반복"])
@@ -329,8 +330,35 @@ class GenreMovementTests(unittest.TestCase):
         state = danced([packet(arms=("reach", "sharp"), repeated=("arm_r",))] * 20)
         state["genre"] = "locking"
         said = [genre.apply(state, suggestion("leg_r"), folder) for _ in range(5)]
-        self.assertEqual([x["title"] for x in said], ["Lock", "Leg beat", "Beat", "Plain", "Typo"])
-        self.assertEqual([x["genreMovement"]["matched"] for x in said], [True, True, True, False, False])
+        # only the matched lines, then round them again: the plain line and the typo are never said
+        self.assertEqual([x["title"] for x in said], ["Lock", "Leg beat", "Beat", "Lock", "Leg beat"])
+        self.assertEqual([x["genreMovement"]["matched"] for x in said], [True] * 5)
+        self.assertEqual([x["genreMovement"]["line"] for x in said],
+                         [["sharp", "반복"], ["onbeat"], ["onbeat"], ["sharp", "반복"], ["onbeat"]])
+
+    def test_live_next_is_none_when_no_line_matches(self):
+        now = time.monotonic()
+        for state in ({"genre": "locking"}, {"genre": "locking", **danced([still()] * 40)}):
+            out = genre.live(state, now)
+            self.assertFalse(out["enough"])
+            self.assertEqual(out["genre"], "locking")
+            self.assertIsNone(out["next"])
+            self.assertEqual(out["words"], {"arms": [], "legs": [], "any": []})
+        for state in ({}, {"genre": None, **danced([packet(arms=("reach", "sharp"))] * 20)}, {"genre": "ballet"}):
+            self.assertIsNone(genre.live(state, now)["next"])
+
+    def test_live_next_is_the_first_unused_matched_line(self):
+        wanted = self.lines("locking", "arms", ["sharp", "반복"])
+        state = danced([packet(arms=("reach", "sharp"), repeated=("arm_r",))] * 20)
+        state["genre"] = "locking"
+        out = genre.live(state, time.monotonic())
+        self.assertTrue(out["enough"])
+        self.assertIn("sharp", out["words"]["arms"])
+        self.assertEqual(out["next"], {"ko": wanted[0]["ko"], "conds": ["sharp", "반복"], "matched": True})
+        self.assertNotIn("genre_used", state)  # looking does not use a line up
+        if len(wanted) > 1:
+            state["genre_used"] = {"locking": [wanted[0]["ko"]]}
+            self.assertEqual(genre.live(state, time.monotonic())["next"]["ko"], wanted[1]["ko"])
 
     def enter_tempdir(self):
         cm = tempfile.TemporaryDirectory()

@@ -119,8 +119,10 @@ export function roomDebug(data) {
       'Genre next line',
       data?.movementWords
         ? data.movementWords.next
-          ? `${data.movementWords.genre}: ${data.movementWords.next.ko}${data.movementWords.next.conds.length ? ` [${data.movementWords.next.conds.join('·')}]` : ''} ${data.movementWords.next.matched ? '✓ matched' : '(no condition matched: plain line)'}`
-          : 'no genre set (Genre above)'
+          ? `${data.movementWords.genre}: ${data.movementWords.next.ko} [${data.movementWords.next.conds.join('·')}] ✓ matched`
+          : data.movementWords.genre
+            ? `${data.movementWords.genre}: no line's conditions hold now, so the general suggestion would be said`
+            : 'no genre set (Genre above)'
         : '—',
     ],
     [

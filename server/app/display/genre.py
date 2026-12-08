@@ -2,8 +2,8 @@
 timing rules (study.py, eligibility.py) and the content choice (decision.py) produced is said with a sentence from
 that genre's file in server/genres/ instead. Only the words change: when and whether to suggest stay as they were.
 The files are read on every proposal, so an edit applies to the next suggestion without a restart.
-A line can ask about the dancing first (`[팔·sharp·반복]`, movement_facts.py): lines whose conditions all hold come
-first, the most specific first; when none hold, the plain lines, then the rest."""
+A line asks about the dancing (`[팔·sharp·반복]`, movement_facts.py): a line whose conditions all hold is said (the
+most specific first); when none holds, the general suggestion is said as it is."""
 import re
 import time
 from pathlib import Path
@@ -47,67 +47,67 @@ def _group(target) -> str:
     return "arms" if target.startswith("arm") else "legs" if target.startswith("leg") else "any"
 
 
-def _order(lines: list[dict], group: str, facts: dict) -> tuple[list[dict], list[dict]]:
+def _matched(lines: list[dict], group: str, facts: dict) -> list[dict]:
+    """Lines whose movement conditions all hold: the most conditions first, the proposal's limb first among equals."""
     matched = [x for x in lines if x["conds"] and all(holds(facts, x["where"], c) for c in x["conds"])]
-    matched.sort(key=lambda x: (-len(x["conds"]), x["where"] != group))  # stable: file order among equals
-    # the limb's own lines first, then the ones for any time
-    fits = [x for x in lines if x["where"] == group] + [x for x in lines if x["where"] == "any"] if group != "any" else lines
-    plain = [x for x in fits if not x["conds"]] + [x for x in lines if not x["conds"] and x not in fits]
-    return matched + plain + [x for x in fits + lines if x not in matched and x not in plain], matched
+    return sorted(matched, key=lambda x: (-len(x["conds"]), x["where"] != group))  # stable: file order among equals
+
+
+def _next(matched: list[dict], used: list[str]) -> dict | None:
+    return next((x for x in matched if x["ko"] not in used), matched[0] if matched else None)
 
 
 def live(state: dict, now: float) -> dict:
-    """For the debug view, every packet: the words seen in the last 90 s and the line the genre would say next
-    (nothing is used up: the next real suggestion may still point at a limb and choose differently)."""
+    """For the debug view, every packet: the words seen in the last 90 s and the genre line a suggestion would say
+    now, or None when no line's conditions hold (the general suggestion would be said)."""
     facts = summarize(state, now)
     out = {"enough": facts["enough"], "samples": facts["samples"],
            "words": {k: [w for w, v in facts["words"].get(k, {}).items() if v] for k in ("arms", "legs", "any")},
            "genre": state.get("genre"), "next": None}
     genre = state.get("genre")
-    lines = load(genre) if genre in GENRES else []
-    if lines:
-        used = (state.get("genre_used") or {}).get(genre, [])
-        order, matched = _order(lines, "any", facts)
-        x = next((x for x in order if x["ko"] not in used), order[0])
-        out["next"] = {"ko": x["ko"], "conds": x["conds"], "matched": x in matched}
+    if genre in GENRES:
+        x = _next(_matched(load(genre), "any", facts), (state.get("genre_used") or {}).get(genre, []))
+        if x:
+            out["next"] = {"ko": x["ko"], "conds": x["conds"], "matched": True}
     return out
 
 
 def pick(state: dict, genre: str, target, folder: Path | None = None, facts: dict | None = None) -> dict | None:
-    """The next unused line: one whose movement conditions all hold (most conditions first, the proposal's limb
-    first among equals); else a plain line for the limb the proposal points at, then any plain line, then the rest."""
-    lines = load(genre, folder)
-    if not lines:
+    """The genre line whose movement conditions all hold (see _matched), not said yet if possible; None when no
+    line's conditions hold: then the general suggestion stays (lines without conditions are never picked)."""
+    matched = _matched(load(genre, folder), _group(target), facts or {"enough": False})
+    if not matched:
         return None
     used = state.setdefault("genre_used", {}).setdefault(genre, [])
-    order, matched = _order(lines, _group(target), facts or {"enough": False})
-    choice = next((x for x in order if x["ko"] not in used), None)
-    if choice is None:  # all said: start over
-        used.clear()
-        choice = order[0]
+    if all(x["ko"] in used for x in matched):  # every fitting line said: go round them again
+        used[:] = [k for k in used if k not in {x["ko"] for x in matched}]
+    choice = _next(matched, used)
     used.append(choice["ko"])
-    return {**choice, "matched": choice in matched}
+    return {**choice, "matched": True}
 
 
 def apply(state: dict, proposal: dict | None, folder: Path | None = None) -> dict | None:
-    """The proposal with the genre's sentence as its words (both languages), its own observation line dropped."""
+    """With a genre set: a genre line whose movement conditions hold replaces the suggestion's words (both languages,
+    its observation line dropped); when none holds, the general suggestion is said as it is. Timing never changes."""
     genre = state.get("genre")
     if not proposal or proposal.get("kind") != "suggestion" or genre not in GENRES:
         return proposal
     facts = summarize(state, time.monotonic())
+    seen = "; ".join(facts.get("notes", []))
     choice = pick(state, genre, proposal.get("target"), folder, facts)
-    if not choice:
-        return proposal
-    why = (f"matched [{'·'.join(choice['conds'])}]" if choice["matched"] else "no movement condition matched; plain line")
-    original = " ".join(x for x in (proposal.get("title"), proposal.get("detail")) if x)
     reason = proposal.get("reason") or ""
+    if not choice:
+        return {**proposal, "genreMovement": {"line": None, "matched": False, "seen": facts.get("notes", [])},
+                "reason": (f"{reason} Genre: {GENRES[genre]} ({genre}), no movement condition matched, so the "
+                           f"general suggestion is kept. Movement, last 90 s: {seen}.").strip()}
+    original = " ".join(x for x in (proposal.get("title"), proposal.get("detail")) if x)
     return {
         **proposal,
         "genre": genre,
         "title": choice["en"],
         "titles": {"ko": choice["ko"], "en": choice["en"]},
         "detail": "",
-        "genreMovement": {"line": choice["conds"], "matched": choice["matched"], "seen": facts.get("notes", [])},
-        "reason": (f"{reason} Genre: {GENRES[genre]} ({genre}), {why}. Movement, last 90 s: "
-                   f"{'; '.join(facts.get('notes', []))}. Said instead of: {original}").strip(),
+        "genreMovement": {"line": choice["conds"], "matched": True, "seen": facts.get("notes", [])},
+        "reason": (f"{reason} Genre: {GENRES[genre]} ({genre}), matched [{'·'.join(choice['conds'])}]. "
+                   f"Movement, last 90 s: {seen}. Said instead of: {original}").strip(),
     }
